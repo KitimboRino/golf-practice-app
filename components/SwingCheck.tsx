@@ -8,12 +8,16 @@ import {
   uuid, saveSwing, deleteSwing, allSwings, saveSwingClip, getSwingClip, swingClipIds,
   type SwingPhase, type SavedSwing,
 } from "@/lib/db";
-import { SwingReplay } from "./SwingReplay";
-import { packFrames, type PackedFrame } from "@/lib/swingReplay";
+import { SwingReplay, type ReplayCommand } from "./SwingReplay";
+import { SwingCompare, fmtDay, type SwingShown } from "./SwingCompare";
+import { WatchButton } from "./VideoSheet";
+import { drillsForMetric, drillsForSequence } from "@/lib/swingDrills";
+import type { LibDrill } from "@/lib/library";
+import { packFrames } from "@/lib/swingReplay";
 import { detectPhases, smoothFrames } from "@/lib/swingPhases";
-import { measureSwing, type PositionReading, type SwingMetrics } from "@/lib/swingMetrics";
+import { measureSwing, type PositionReading } from "@/lib/swingMetrics";
 import {
-  METRICS, statusFor, formatMetric, SEQ_GOOD, SEQ_LABEL, type Handedness, type SeqPart, type SwingView,
+  METRICS, statusFor, formatMetric, SEQ_GOOD, SEQ_LABEL, type Handedness, type SwingView,
 } from "@/lib/swingBaseline";
 import { detectPositions, P_KEYS, P_LABEL, P_HINT, type PKey } from "@/lib/swingPositions";
 import { localDate } from "@/lib/date";
@@ -37,24 +41,9 @@ const QUIET_THRESHOLD = 6; // avg per-pixel delta (0-255) below this counts as "
 const MOTION_THRESHOLD = 18; // above this counts as "something moved"
 const QUIET_STREAK_NEEDED = 8; // consecutive quiet samples (~0.7s) before arming
 
-type Stage = "intro" | "camera" | "recording" | "processing" | "results";
+type Stage = "intro" | "camera" | "recording" | "processing" | "results" | "pick" | "compare";
 
-// What the results screen shows: a swing just recorded, or one reopened from
-// the list. `clip` is null when there's no video (saving it was off, or it
-// was pruned as one of the older ones).
-type Shown = {
-  swingId: string;
-  fresh: boolean;
-  date: string;
-  view: SwingView;
-  metrics: SwingMetrics;
-  positions: Partial<Record<PKey, PositionReading>>;
-  sequence: SeqPart[] | null;
-  backswingMs: number | null;
-  downswingMs: number | null;
-  thumbs: Partial<Record<PKey, string>>;
-  clip: { blob: Blob; frames: PackedFrame[] } | null;
-};
+type Shown = SwingShown;
 
 const KEEP_KEY = "swingKeepVideo";
 type ArmState = "settling" | "ready" | null;
@@ -73,7 +62,8 @@ export function SwingCheck({ onBack }: { onBack: () => void }) {
   const [stage, setStage] = useState<Stage>("intro");
   const [progress, setProgress] = useState(0);
   const [shown, setShown] = useState<Shown | null>(null);
-  const [jump, setJump] = useState<{ t: number; n: number } | null>(null);
+  const [jump, setJump] = useState<ReplayCommand | null>(null);
+  const [other, setOther] = useState<Shown | null>(null); // the swing being compared against
   const [confirmDel, setConfirmDel] = useState(false);
   // past swings measured the current way, newest first, and which have video
   const [past, setPast] = useState<SavedSwing[]>([]);
@@ -134,7 +124,7 @@ export function SwingCheck({ onBack }: { onBack: () => void }) {
   }, []);
 
   useEffect(() => {
-    if (stage !== "intro") return;
+    if (stage !== "intro" && stage !== "results") return;
     let live = true;
     Promise.all([allSwings(), swingClipIds()]).then(([all, ids]) => {
       if (!live) return;
@@ -404,10 +394,9 @@ export function SwingCheck({ onBack }: { onBack: () => void }) {
     setStage("intro");
   };
 
-  const openPast = async (s: SavedSwing) => {
-    tapFx();
+  const loadShown = async (s: SavedSwing): Promise<Shown> => {
     const clip = await getSwingClip(s.id).catch(() => undefined);
-    setShown({
+    return {
       swingId: s.id, fresh: false, date: s.date, view: s.view ?? "face",
       metrics: s.metrics ?? {}, positions: (s.positions ?? {}) as Partial<Record<PKey, PositionReading>>,
       sequence: s.sequence ?? null, backswingMs: s.backswingMs ?? null, downswingMs: s.downswingMs ?? null,
@@ -416,10 +405,21 @@ export function SwingCheck({ onBack }: { onBack: () => void }) {
         P7: s.measurements.impact.thumbnailDataUrl, P10: s.measurements.finish.thumbnailDataUrl,
       },
       clip: clip ? { blob: clip.blob, frames: clip.frames } : null,
-    });
+    };
+  };
+
+  const openPast = async (s: SavedSwing) => {
+    tapFx();
+    setShown(await loadShown(s));
     setJump(null);
     setConfirmDel(false);
     setStage("results");
+  };
+
+  const pickOther = async (s: SavedSwing) => {
+    tapFx();
+    setOther(await loadShown(s));
+    setStage("compare");
   };
 
   const removeShown = async () => {
@@ -499,20 +499,7 @@ export function SwingCheck({ onBack }: { onBack: () => void }) {
               <div className="swingcheck-past">
                 <div className="rgrp-lbl">Your swings</div>
                 {past.slice(0, 12).map((s) => (
-                  <button key={s.id} className="swingcheck-past-row" onClick={() => openPast(s)}>
-                    {/* eslint-disable-next-line @next/next/no-img-element */}
-                    {s.measurements.top.thumbnailDataUrl && <img src={s.measurements.top.thumbnailDataUrl} alt="" className="swingcheck-past-thumb" />}
-                    <span className="swingcheck-past-main">
-                      <b>{fmtDay(s.date)}</b>
-                      <small>
-                        {s.view === "dtl" ? "Down the line" : "Face-on"}
-                        {s.metrics?.tempo != null && ` · tempo ${s.metrics.tempo.toFixed(1)}:1`}
-                        {s.metrics?.shoulderTurnTop != null && ` · turn ${s.metrics.shoulderTurnTop}°`}
-                      </small>
-                    </span>
-                    {withVideo.has(s.id) && <Icon name="play_arrow" size={18} color="var(--icon-muted)" />}
-                    <Icon name="chevron_right" size={20} color="var(--icon-muted)" />
-                  </button>
+                  <PastRow key={s.id} s={s} video={withVideo.has(s.id)} onOpen={() => openPast(s)} />
                 ))}
               </div>
             )}
@@ -592,7 +579,7 @@ export function SwingCheck({ onBack }: { onBack: () => void }) {
                 clip={shown.clip.blob}
                 frames={shown.clip.frames}
                 marks={P_KEYS.filter((k) => shown.positions[k]).map((k) => ({ key: k, label: P_LABEL[k], t: shown.positions[k]!.t }))}
-                jump={jump}
+                command={jump}
               />
             ) : !shown.fresh && (
               <div className="fault-note">
@@ -611,7 +598,7 @@ export function SwingCheck({ onBack }: { onBack: () => void }) {
                     <button
                       className="swingcheck-pos-btn"
                       disabled={!canJump}
-                      onClick={() => { tapFx(); setJump({ t: r!.t, n: Date.now() }); window.scrollTo({ top: 0, behavior: "smooth" }); }}
+                      onClick={() => { tapFx(); setJump({ type: "seek", t: r!.t, n: Date.now() }); window.scrollTo({ top: 0, behavior: "smooth" }); }}
                       aria-label={canJump ? `Show ${k} in the replay` : undefined}
                     >
                       {src
@@ -651,6 +638,7 @@ export function SwingCheck({ onBack }: { onBack: () => void }) {
                         <> Backswing {(shown.backswingMs / 1000).toFixed(2)}s, downswing {(shown.downswingMs / 1000).toFixed(2)}s.</>
                       )}
                     </div>
+                    {status && <DrillTips drills={drillsForMetric(def.key, status)} />}
                   </div>
                 );
               })}
@@ -666,6 +654,11 @@ export function SwingCheck({ onBack }: { onBack: () => void }) {
                 verdict, and compare swings filmed from the same angle.
               </span>
             </div>
+            {past.some((p) => p.id !== shown.swingId) && (
+              <button className="btn-ghost" onClick={() => { tapFx(); setStage("pick"); }}>
+                <Icon name="compare_arrows" size={20} />Compare with another swing
+              </button>
+            )}
             <button className="cta" onClick={restart}>
               <Icon name={shown.fresh ? "videocam" : "arrow_back"} size={22} fill={shown.fresh} />
               {shown.fresh ? "Record another" : "Back to your swings"}
@@ -676,20 +669,74 @@ export function SwingCheck({ onBack }: { onBack: () => void }) {
             </button>
           </div>
         )}
+
+        {stage === "pick" && shown && (
+          <div className="swingcheck-past">
+            <div className="rgrp-lbl">Compare {shown.fresh ? "this swing" : fmtDay(shown.date)} with</div>
+            {past.filter((p) => p.id !== shown.swingId).slice(0, 20).map((s) => (
+              <PastRow key={s.id} s={s} video={withVideo.has(s.id)} sameView={(s.view ?? "face") === shown.view} onOpen={() => pickOther(s)} />
+            ))}
+            <button className="btn-ghost" onClick={() => { tapFx(); setStage("results"); }}>
+              <Icon name="arrow_back" size={20} />Back
+            </button>
+          </div>
+        )}
+
+        {stage === "compare" && shown && other && (
+          <SwingCompare a={shown} b={other} onBack={() => { tapFx(); setOther(null); setStage("results"); }} />
+        )}
       </div>
     </>
   );
 }
 
-function fmtDay(iso: string) {
-  const d = new Date(iso + "T12:00:00");
-  return isNaN(d.getTime()) ? iso : d.toLocaleDateString(undefined, { weekday: "short", day: "numeric", month: "short" });
-}
 
 // Turn at a position: + is turned back, − is turned through (open).
 function TurnReading({ r }: { r: { shoulders: number | null; hips: number | null } }) {
   const fmt = (v: number | null) => (v == null ? "–" : v < 0 ? `${-v}° open` : `${v}°`);
   return <>Shoulders {fmt(r.shoulders)}<br />Hips {fmt(r.hips)}</>;
+}
+
+function PastRow({ s, video, sameView = true, onOpen }: { s: SavedSwing; video: boolean; sameView?: boolean; onOpen: () => void }) {
+  return (
+    <button className="swingcheck-past-row" onClick={onOpen}>
+      {/* eslint-disable-next-line @next/next/no-img-element */}
+      {s.measurements.top.thumbnailDataUrl && <img src={s.measurements.top.thumbnailDataUrl} alt="" className="swingcheck-past-thumb" />}
+      <span className="swingcheck-past-main">
+        <b>{fmtDay(s.date)}</b>
+        <small>
+          {s.view === "dtl" ? "Down the line" : "Face-on"}
+          {!sameView && " (other angle)"}
+          {s.metrics?.tempo != null && ` · tempo ${s.metrics.tempo.toFixed(1)}:1`}
+          {s.metrics?.shoulderTurnTop != null && ` · turn ${s.metrics.shoulderTurnTop}°`}
+        </small>
+      </span>
+      {video && <Icon name="play_arrow" size={18} color="var(--icon-muted)" />}
+      <Icon name="chevron_right" size={20} color="var(--icon-muted)" />
+    </button>
+  );
+}
+
+// The library drill(s) for an out-of-range reading, folded away until asked.
+function DrillTips({ drills }: { drills: LibDrill[] }) {
+  const [open, setOpen] = useState(false);
+  if (!drills.length) return null;
+  return (
+    <div className="swingcheck-drills">
+      <button className="swingcheck-drills-toggle" onClick={() => { tapFx(); setOpen((v) => !v); }} aria-expanded={open}>
+        <Icon name="fitness_center" size={15} />
+        {open ? "Hide the drill" + (drills.length > 1 ? "s" : "") : `Drill to try: ${drills[0].name}${drills.length > 1 ? ` +${drills.length - 1}` : ""}`}
+      </button>
+      {open && drills.map((d) => (
+        <div className="lib" key={d.name}>
+          <div className="lib-top"><div className="lib-name">{d.name}</div></div>
+          <div className="lib-how"><span className="lib-tag do">Do</span>{d.how}</div>
+          {d.why && <div className="lib-why"><span className="lib-tag why">Why</span>{d.why}</div>}
+          {d.video && <WatchButton url={d.video} label="Watch the drill" />}
+        </div>
+      ))}
+    </div>
+  );
 }
 
 function SequenceCard({ seq }: { seq: ("hips" | "shoulders" | "arms")[] }) {
@@ -713,6 +760,7 @@ function SequenceCard({ seq }: { seq: ("hips" | "shoulders" | "arms")[] }) {
             : "Hips first, but the arms beat the shoulders: the arms are taking over from the body on the way down."}
         {" "}Timing differences here are hundredths of a second, so check it over a few swings.
       </div>
+      <DrillTips drills={drillsForSequence(seq)} />
     </div>
   );
 }

@@ -54,6 +54,8 @@ export const GLYPHS: Record<string, Glyph> = {
   // frame step: a bar and a small play triangle, pointing each way
   skip_next: { d: <>{p("M18 6v12")}{p("M6 7.2v9.6l8-4.8z")}</> },
   skip_previous: { d: <>{p("M6 6v12")}{p("M18 7.2v9.6l-8-4.8z")}</> },
+  fitness_center: { d: <>{p("M3.5 9.5v5M6.5 7v10M17.5 7v10M20.5 9.5v5M6.5 12h11")}</> },
+  compare_arrows: { d: <>{p("M4 8h14M14 4l4 4-4 4")}{p("M20 16H6M10 12l-4 4 4 4")}</> },
   ink_eraser: { d: <>{p("M15.5 4.5l4 4L10 18H6l-2-2 11.5-11.5z")}{p("M9 9l6 6")}{p("M10 18h10")}</> },
   edit: { d: p("M4 20h4L19 9a2.12 2.12 0 0 0-3-3L5 17v3zM14 7l3 3") },
   edit_note: { d: p("M4 6h11M4 11h7M4 16h4M13 20h3l6-6-3-3-6 6v3z") },

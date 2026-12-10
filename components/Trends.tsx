@@ -188,7 +188,9 @@ export function Trends({
   const swings3d = swings.filter((s) => s.v === 2 && s.metrics);
   const shoulderTurnTop = swings3d.map((s) => s.metrics!.shoulderTurnTop).filter((v): v is number => v != null);
   const hipTurnTop = swings3d.map((s) => s.metrics!.hipTurnTop).filter((v): v is number => v != null);
-  const swingLogged = shoulderTurnTop.length > 0 || hipTurnTop.length > 0;
+  const xFactorTop = swings3d.map((s) => s.metrics!.xFactorTop).filter((v): v is number => v != null);
+  const tempo = swings3d.map((s) => s.metrics!.tempo).filter((v): v is number => v != null);
+  const swingLogged = shoulderTurnTop.length + hipTurnTop.length + xFactorTop.length + tempo.length > 0;
 
   const weeks = ALL_WEEKS.filter((w) => history.some((s) => s.weekId === w.id));
   const histRows = wkFilter ? history.filter((s) => s.weekId === wkFilter) : history;
@@ -281,6 +283,8 @@ export function Trends({
           <>
             {shoulderTurnTop.length > 0 && <ChartCard title="Shoulder turn at top" icon="videocam" data={shoulderTurnTop} unit="°" max={120} axPrefix="" />}
             {hipTurnTop.length > 0 && <ChartCard title="Hip turn at top" icon="videocam" data={hipTurnTop} unit="°" max={100} axPrefix="" />}
+            {xFactorTop.length > 0 && <ChartCard title="X-factor at top" icon="videocam" data={xFactorTop} unit="°" max={80} axPrefix="" />}
+            {tempo.length > 0 && <ChartCard title="Swing tempo" icon="videocam" data={tempo} unit=":1" max={5} axPrefix="" decimals={1} />}
           </>
         )}
 
@@ -781,7 +785,7 @@ function Compare({
 }
 
 function ChartCard({
-  title, icon, data, unit = "%", max = 100, axPrefix = "S", band,
+  title, icon, data, unit = "%", max = 100, axPrefix = "S", band, decimals = 0,
 }: {
   title: string;
   band?: AreaKey; // takes that practice area's colour band
@@ -790,10 +794,12 @@ function ChartCard({
   unit?: string;
   max?: number; // the value a full-height chart represents, e.g. 100 for a percentage
   axPrefix?: string; // "S" = session (existing charts); swing-check charts pass "" — these aren't sessions
+  decimals?: number; // tempo reads 3.1, not 3
 }) {
   const n = data.length;
   const last = data[n - 1];
-  const delta = n > 1 ? last - data[n - 2] : null;
+  const rawDelta = n > 1 ? last - data[n - 2] : null;
+  const delta = rawDelta == null ? null : Math.round(rawDelta * 10 ** decimals) / 10 ** decimals;
   const shownVal = useCountUp(last);
 
   const X = (i: number) => (n <= 1 ? 150 : 10 + i * (280 / (n - 1)));
@@ -810,11 +816,11 @@ function ChartCard({
           {delta !== null && (
             <div className={"chart-delta" + (delta < 0 ? " down" : "")}>
               <Icon name={delta < 0 ? "arrow_downward" : "arrow_upward"} size={15} />
-              {Math.abs(delta)}{unit === "%" ? " pts" : unit} vs last session
+              {decimals ? Math.abs(delta).toFixed(decimals) : Math.abs(delta)}{unit === "%" ? " pts" : unit} vs last {axPrefix === "" ? "swing" : "session"}
             </div>
           )}
         </div>
-        <div className="chart-val num">{shownVal}<span className="u">{unit}</span></div>
+        <div className="chart-val num">{decimals ? last.toFixed(decimals) : shownVal}<span className="u">{unit}</span></div>
       </div>
       <svg viewBox="0 0 300 86">
         <defs>
