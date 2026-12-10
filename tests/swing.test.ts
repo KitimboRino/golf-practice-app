@@ -2,7 +2,8 @@ import "fake-indexeddb/auto";
 import { describe, expect, it } from "vitest";
 import type { Keypoint } from "@tensorflow-models/pose-detection";
 import { detectPhases, smoothFrames, type PoseFrame } from "@/lib/swingPhases";
-import { measureSwing, turnFrom, ballDirDownLine } from "@/lib/swingMetrics";
+import { measureSwing, turnFrom, ballDirDownLine, downswingSequence } from "@/lib/swingMetrics";
+import { detectPositions, P_KEYS } from "@/lib/swingPositions";
 import { importBackup, allSwings } from "@/lib/db";
 
 // A simulated golfer, so the phase finder and the measurements can be checked
@@ -17,6 +18,7 @@ type Pose = {
   hipShift: number; // metres along x
   lean: number; // spine lean in the picture, degrees, + = toward picture left
   head: { dx: number; dy: number };
+  tilt?: number; // shoulder tilt, degrees, + = lead (left) shoulder lower
 };
 
 const rad = (d: number) => (d * Math.PI) / 180;
@@ -32,6 +34,9 @@ function frameFor(p: Pose, t: number, opts: { flip?: boolean } = {}): PoseFrame 
     pts[`right_${part}`] = { x: c.x - dx, y: c.y, z: c.z - dz };
   };
   put(sh, 0.2, p.shoulderYaw, "shoulder");
+  const dy = 0.2 * Math.sin(rad(p.tilt ?? 0));
+  pts.left_shoulder.y += dy;
+  pts.right_shoulder.y -= dy;
   put(hip, 0.15, p.hipYaw, "hip");
   for (const side of ["left", "right"] as const) {
     const s = pts[`${side}_shoulder`];
@@ -65,7 +70,7 @@ const lerp = (a: number, b: number, u: number) => a + (b - a) * u;
 // Address 0–1000ms, backswing 1000–1900, downswing 1900–2200 (3:1 tempo),
 // follow-through to 2700, then hold.
 const ADDRESS: Pose = { shoulderYaw: 0, hipYaw: 0, hands: { x: 0, y: 0.2 }, hipShift: 0, lean: 8, head: { dx: 0, dy: 0 } };
-const TOP: Pose = { shoulderYaw: 90, hipYaw: 45, hands: { x: -0.4, y: -0.6 }, hipShift: -0.03, lean: 10, head: { dx: -0.02, dy: 0 } };
+const TOP: Pose = { shoulderYaw: 90, hipYaw: 45, hands: { x: -0.4, y: -0.6 }, hipShift: -0.03, lean: 10, head: { dx: -0.02, dy: 0 }, tilt: 35 };
 const IMPACT: Pose = { shoulderYaw: -20, hipYaw: -40, hands: { x: 0.05, y: 0.2 }, hipShift: 0.05, lean: 25, head: { dx: -0.05, dy: 0.03 } };
 const FINISH: Pose = { shoulderYaw: -100, hipYaw: -80, hands: { x: 0.4, y: -0.65 }, hipShift: 0.12, lean: 5, head: { dx: 0.05, dy: 0 } };
 
@@ -77,6 +82,7 @@ function mix(a: Pose, b: Pose, u: number): Pose {
     hipShift: lerp(a.hipShift, b.hipShift, u),
     lean: lerp(a.lean, b.lean, u),
     head: { dx: lerp(a.head.dx, b.head.dx, u), dy: lerp(a.head.dy, b.head.dy, u) },
+    tilt: lerp(a.tilt ?? 0, b.tilt ?? 0, u),
   };
 }
 
@@ -137,7 +143,7 @@ describe("detectPhases", () => {
 describe("measureSwing, face-on", () => {
   const frames = smoothFrames(clip());
   const p = detectPhases(frames)!;
-  const r = measureSwing(frames, p, "face", "right", THUMBS)!;
+  const r = measureSwing(frames, p, detectPositions(frames, p, "right"), "face", "right", THUMBS)!;
 
   it("measures real rotation, not the shoulder line's tilt", () => {
     expect(r.metrics.shoulderTurnTop).toBeGreaterThanOrEqual(85);
@@ -168,7 +174,7 @@ describe("measureSwing, face-on", () => {
   it("gives a left-hander the same numbers from a mirrored clip", () => {
     const m = smoothFrames(clip({ flip: true }));
     const lp = detectPhases(m)!;
-    const lr = measureSwing(m, lp, "face", "left", THUMBS)!;
+    const lr = measureSwing(m, lp, detectPositions(m, lp, "left"), "face", "left", THUMBS)!;
     expect(lr.metrics.hipSwayTop).toBe(r.metrics.hipSwayTop);
     expect(lr.metrics.headSwayImpact).toBe(r.metrics.headSwayImpact);
     expect(lr.metrics.sideBendImpact).toBe(r.metrics.sideBendImpact);
@@ -177,10 +183,90 @@ describe("measureSwing, face-on", () => {
 
   it("leaves out what it can't see rather than guessing", () => {
     const blind = frames.map((f) => ({ ...f, keypoints: f.keypoints.map((k) => k.name === "nose" ? { ...k, score: 0.1 } : k) }));
-    const b = measureSwing(blind, p, "face", "right", THUMBS)!;
+    const b = measureSwing(blind, p, detectPositions(blind, p, "right"), "face", "right", THUMBS)!;
     expect(b.metrics.headSwayImpact).toBeUndefined();
     expect(b.metrics.headDropImpact).toBeUndefined();
     expect(b.metrics.shoulderTurnTop).toBe(r.metrics.shoulderTurnTop);
+  });
+});
+
+describe("step 2: positions, coil, tilt, slide", () => {
+  const frames = smoothFrames(clip());
+  const p = detectPhases(frames)!;
+  const pos = detectPositions(frames, p, "right");
+  const r = measureSwing(frames, p, pos, "face", "right", THUMBS)!;
+
+  it("finds all ten positions, in order", () => {
+    const ts = P_KEYS.map((k) => (pos[k] == null ? null : frames[pos[k]!].t));
+    expect(ts.every((t) => t != null)).toBe(true);
+    for (let i = 1; i < ts.length; i++) expect(ts[i]!).toBeGreaterThanOrEqual(ts[i - 1]!);
+  });
+
+  it("puts the hip-height and arm-parallel positions where the body says", () => {
+    const at = (k: keyof typeof pos) => poseAt(frames[pos[k]!].t);
+    // hands at hip height (y = 0) for P2, P6, P8 — within a frame's travel
+    for (const k of ["P2", "P6", "P8"] as const) expect(Math.abs(at(k).hands.y)).toBeLessThan(0.12);
+    // lead arm level with the lead shoulder at P3 and P5
+    for (const k of ["P3", "P5"] as const) {
+      const f = frames[pos[k]!];
+      const s3 = f.keypoints3D!.find((q) => q.name === "left_shoulder")!;
+      const w3 = f.keypoints3D!.find((q) => q.name === "left_wrist")!;
+      expect(Math.abs(w3.y - s3.y)).toBeLessThan(0.12);
+    }
+    expect(frames[pos.P3!].t).toBeLessThan(frames[pos.P4!].t);
+    expect(frames[pos.P5!].t).toBeGreaterThan(frames[pos.P4!].t);
+  });
+
+  it("signs turn: back is positive, through toward the target is negative", () => {
+    expect(r.positions.P4!.shoulders).toBeGreaterThan(80);
+    expect(r.positions.P7!.hips).toBeLessThan(-30); // hips open at impact
+    expect(r.positions.P10!.shoulders).toBeLessThan(-80);
+  });
+
+  it("measures X-factor, shoulder tilt and hip slide", () => {
+    expect(r.metrics.xFactorTop).toBe(r.metrics.shoulderTurnTop! - r.metrics.hipTurnTop!);
+    expect(r.metrics.xFactorTop).toBeGreaterThanOrEqual(40);
+    expect(r.metrics.shoulderTiltTop).toBeGreaterThanOrEqual(30);
+    expect(r.metrics.shoulderTiltTop).toBeLessThanOrEqual(40);
+    expect(r.metrics.hipSlideImpact).toBe(5);
+  });
+
+  it("reports hips open at impact as a positive number", () => {
+    expect(r.metrics.hipTurnImpact).toBeGreaterThanOrEqual(36);
+  });
+});
+
+describe("downswing sequence", () => {
+  // Each segment's turn follows an S-curve whose steepest point (its top
+  // speed) is at the given time in a 300ms downswing.
+  const sig = (x: number) => 1 / (1 + Math.exp(-x));
+  function downswing(peaks: { hips: number; shoulders: number; arms: number }): PoseFrame[] {
+    const out: PoseFrame[] = [];
+    for (let t = 0; t <= 320; t += 1000 / 60) {
+      const s = (c: number) => sig((t - c) / 25);
+      out.push(frameFor({
+        ...TOP,
+        hipYaw: 45 - 85 * s(peaks.hips),
+        shoulderYaw: 90 - 110 * s(peaks.shoulders),
+        hands: { x: lerp(-0.4, 0.05, s(peaks.arms)), y: lerp(-0.6, 0.2, s(peaks.arms)) },
+      }, Math.round(t)));
+    }
+    return out;
+  }
+
+  it("reads hips, shoulders, arms in a good swing", () => {
+    const f = downswing({ hips: 90, shoulders: 160, arms: 230 });
+    expect(downswingSequence(f, 0, f.length - 1, "left")).toEqual(["hips", "shoulders", "arms"]);
+  });
+
+  it("catches the shoulders starting first", () => {
+    const f = downswing({ hips: 170, shoulders: 80, arms: 240 });
+    expect(downswingSequence(f, 0, f.length - 1, "left")![0]).toBe("shoulders");
+  });
+
+  it("needs enough frames to say anything", () => {
+    const f = downswing({ hips: 90, shoulders: 160, arms: 230 }).slice(0, 4);
+    expect(downswingSequence(f, 0, 3, "left")).toBeNull();
   });
 });
 
@@ -210,6 +296,7 @@ describe("backup import of v2 swings", () => {
         measurements: { address: m, top: m, impact: m, finish: m },
         v: 2, view: "face", hand: "left", backswingMs: 900, downswingMs: 300,
         metrics: { tempo: 3, shoulderTurnTop: 90, hipTurnTop: "lots", bogus: 5 },
+        sequence: ["hips", "shoulders", "arms"],
       }],
     }));
     const [s] = await allSwings();
@@ -218,5 +305,6 @@ describe("backup import of v2 swings", () => {
     expect(s.hand).toBe("left");
     expect(s.metrics).toEqual({ tempo: 3, shoulderTurnTop: 90 });
     expect(s.backswingMs).toBe(900);
+    expect(s.sequence).toEqual(["hips", "shoulders", "arms"]);
   });
 });

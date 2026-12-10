@@ -7,15 +7,12 @@ import { tapFx, bumpFx, doneFx } from "@/lib/haptics";
 import { uuid, saveSwing, SwingPhase } from "@/lib/db";
 import { detectPhases, smoothFrames } from "@/lib/swingPhases";
 import { measureSwing, type SwingAnalysis } from "@/lib/swingMetrics";
-import { METRICS, statusFor, formatMetric, type Handedness, type SwingView } from "@/lib/swingBaseline";
+import { METRICS, statusFor, formatMetric, SEQ_GOOD, SEQ_LABEL, type Handedness, type SwingView } from "@/lib/swingBaseline";
+import { detectPositions, P_KEYS, P_LABEL, P_HINT, type PKey } from "@/lib/swingPositions";
 import { localDate } from "@/lib/date";
 
 const RECORD_MS = 4000;
 const COUNTDOWN_FROM = 3; // seconds — only for the manual button; auto-detect must fire instantly
-const PHASE_ORDER: SwingPhase[] = ["address", "top", "impact", "finish"];
-const PHASE_LABEL: Record<SwingPhase, string> = {
-  address: "Address", top: "Top of backswing", impact: "Impact", finish: "Finish",
-};
 
 // Motion auto-detect (watches the live preview, not a model — the pose model
 // only ever runs on the finished clip, per Stage 1's record-then-analyze
@@ -49,7 +46,7 @@ export function SwingCheck({ onBack }: { onBack: () => void }) {
   const [checked, setChecked] = useState(false);
   const [stage, setStage] = useState<Stage>("intro");
   const [progress, setProgress] = useState(0);
-  const [analysis, setAnalysis] = useState<(SwingAnalysis & { view: SwingView }) | null>(null);
+  const [analysis, setAnalysis] = useState<(SwingAnalysis & { view: SwingView; thumbs: Partial<Record<PKey, string>> }) | null>(null);
   const [autoDetect, setAutoDetect] = useState(true);
   // which outline to line up against; face-on is what the angles are built for
   const [view, setViewState] = useState<GuideView>("face");
@@ -278,26 +275,29 @@ export function SwingCheck({ onBack }: { onBack: () => void }) {
     try {
       // TensorFlow and the pose model are ~1.7 MB of script: fetch them only
       // when a clip is actually being analysed, not with the app shell
-      const { analyzeSwingVideo, frameThumbnail } = await import("@/lib/swingPose");
+      const { analyzeSwingVideo, frameThumbnails } = await import("@/lib/swingPose");
       const frames = smoothFrames(await analyzeSwingVideo(blob, setProgress));
       const phases = detectPhases(frames);
       if (!phases) {
         await retryCapture("Couldn't follow the swing clearly enough in that clip — try again with your full body in frame");
         return;
       }
+      const positions = detectPositions(frames, phases, hand);
+      const found = P_KEYS.filter((k) => positions[k] != null);
+      const shots = await frameThumbnails(blob, found.map((k) => frames[positions[k]!].t / 1000));
+      const thumbs: Partial<Record<PKey, string>> = Object.fromEntries(found.map((k, i) => [k, shots[i]]));
+      // only the four key positions are kept with the saved swing; the
+      // full strip is for this screen
       const thumbnails: Record<SwingPhase, string> = {
-        address: await frameThumbnail(blob, frames[phases.address].t / 1000),
-        top: await frameThumbnail(blob, frames[phases.top].t / 1000),
-        impact: await frameThumbnail(blob, frames[phases.impact].t / 1000),
-        finish: await frameThumbnail(blob, frames[phases.finish].t / 1000),
+        address: thumbs.P1 ?? "", top: thumbs.P4 ?? "", impact: thumbs.P7 ?? "", finish: thumbs.P10 ?? "",
       };
-      const result = measureSwing(frames, phases, view, hand, thumbnails);
+      const result = measureSwing(frames, phases, positions, view, hand, thumbnails);
       if (!result) {
         await retryCapture("Couldn't get a clear enough read on your position — try again with better lighting or a closer frame");
         return;
       }
       doneFx();
-      setAnalysis({ ...result, view });
+      setAnalysis({ ...result, view, thumbs });
       setStage("results");
       // results are already on screen — a failed save shouldn't bounce the
       // golfer back to the camera, just tell them it wasn't kept
@@ -306,6 +306,7 @@ export function SwingCheck({ onBack }: { onBack: () => void }) {
         v: 2, view, hand, metrics: result.metrics,
         ...(result.backswingMs != null ? { backswingMs: result.backswingMs } : {}),
         ...(result.downswingMs != null ? { downswingMs: result.downswingMs } : {}),
+        ...(result.sequence ? { sequence: result.sequence } : {}),
       }).catch(() => toast.show("Couldn't save this swing to your history"));
     } catch {
       await retryCapture("Something went wrong analyzing that clip — try again");
@@ -462,14 +463,24 @@ export function SwingCheck({ onBack }: { onBack: () => void }) {
 
         {stage === "results" && analysis && (
           <div className="swingcheck-results">
-            <div className="swingcheck-grid">
-              {PHASE_ORDER.map((phase) => (
-                <div className="swingcheck-phase" key={phase}>
-                  {/* eslint-disable-next-line @next/next/no-img-element */}
-                  <img src={analysis.measurements[phase].thumbnailDataUrl} alt={`${PHASE_LABEL[phase]} position`} className="swingcheck-thumb" />
-                  <div className="swingcheck-phase-lbl">{PHASE_LABEL[phase]}</div>
-                </div>
-              ))}
+            <div className="swingcheck-strip" role="list" aria-label="Swing positions">
+              {P_KEYS.map((k) => {
+                const r = analysis.positions[k];
+                const src = analysis.thumbs[k];
+                return (
+                  <div className={"swingcheck-pos" + (r ? "" : " missing")} role="listitem" key={k}>
+                    {src
+                      // eslint-disable-next-line @next/next/no-img-element
+                      ? <img src={src} alt={`${k}, ${P_LABEL[k]}`} className="swingcheck-thumb" />
+                      : <div className="swingcheck-thumb" aria-hidden />}
+                    <div className="swingcheck-pos-k num">{k}</div>
+                    <div className="swingcheck-pos-lbl">{P_LABEL[k]}</div>
+                    <div className="swingcheck-pos-sub">
+                      {!r ? "Not seen in the clip" : k === "P1" ? P_HINT[k] : <TurnReading r={r} />}
+                    </div>
+                  </div>
+                );
+              })}
             </div>
 
             <div className="swingcheck-metrics">
@@ -499,6 +510,8 @@ export function SwingCheck({ onBack }: { onBack: () => void }) {
               })}
             </div>
 
+            {analysis.sequence && <SequenceCard seq={analysis.sequence} />}
+
             <div className="fault-note">
               <span className="icon-tile sm dim"><Icon name="info" size={15} /></span>
               <span>
@@ -514,6 +527,37 @@ export function SwingCheck({ onBack }: { onBack: () => void }) {
         )}
       </div>
     </>
+  );
+}
+
+// Turn at a position: + is turned back, − is turned through (open).
+function TurnReading({ r }: { r: { shoulders: number | null; hips: number | null } }) {
+  const fmt = (v: number | null) => (v == null ? "–" : v < 0 ? `${-v}° open` : `${v}°`);
+  return <>Shoulders {fmt(r.shoulders)}<br />Hips {fmt(r.hips)}</>;
+}
+
+function SequenceCard({ seq }: { seq: ("hips" | "shoulders" | "arms")[] }) {
+  const good = seq.every((p, i) => p === SEQ_GOOD[i]);
+  return (
+    <div className={"swingcheck-seq" + (good ? "" : " off")}>
+      <div className="rgrp-lbl">Downswing sequence</div>
+      <div className="swingcheck-seq-row">
+        {seq.map((p, i) => (
+          <span key={p} className="swingcheck-seq-part">
+            {i > 0 && <Icon name="arrow_forward" size={15} color="var(--icon-muted)" />}
+            <span className={"swingcheck-seq-chip" + (p === SEQ_GOOD[i] ? " in" : "")}>{SEQ_LABEL[p]}</span>
+          </span>
+        ))}
+      </div>
+      <div className="swingcheck-metric-sub">
+        {good
+          ? "The order each part reached top speed: hips first, then shoulders, then arms. That's the order good swings use."
+          : seq[0] !== "hips"
+            ? `The ${SEQ_LABEL[seq[0]].toLowerCase()} reached top speed before the hips. Good swings start the downswing from the hips; ${seq[0] === "arms" ? "arms first is the classic cast" : "shoulders first is the classic over-the-top move"}.`
+            : "Hips first, but the arms beat the shoulders: the arms are taking over from the body on the way down."}
+        {" "}Timing differences here are hundredths of a second, so check it over a few swings.
+      </div>
+    </div>
   );
 }
 

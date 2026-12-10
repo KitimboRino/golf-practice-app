@@ -1,6 +1,6 @@
 import Dexie, { Table } from "dexie";
 import { localDate } from "./date";
-import { METRICS, type Handedness, type MetricKey, type SwingView } from "./swingBaseline";
+import { METRICS, type Handedness, type MetricKey, type SeqPart, type SwingView } from "./swingBaseline";
 
 // Per-ball outcome keys, in tap order, for the shot strip. Counts are derived from these.
 export type Strips = {
@@ -114,6 +114,7 @@ export type SavedSwing = {
   metrics?: Partial<Record<MetricKey, number>>;
   backswingMs?: number;
   downswingMs?: number;
+  sequence?: SeqPart[]; // downswing order the segments peaked in, first to last
   createdAt: number;
   updatedAt: number;
   deleted?: boolean;
@@ -560,6 +561,11 @@ export async function importBackup(text: string): Promise<ImportResult> {
       const ms = (x: unknown) => (typeof x === "number" && x > 0 && x < 10_000 ? Math.round(x) : undefined);
       if (ms(r.backswingMs)) v2.backswingMs = ms(r.backswingMs);
       if (ms(r.downswingMs)) v2.downswingMs = ms(r.downswingMs);
+      const seq = r.sequence;
+      if (Array.isArray(seq) && seq.length === 3 &&
+          new Set(seq).size === 3 && seq.every((x: unknown) => x === "hips" || x === "shoulders" || x === "arms")) {
+        v2.sequence = seq as SeqPart[];
+      }
     }
     swingRecs.push({
       ...v2,

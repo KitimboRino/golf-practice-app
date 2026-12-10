@@ -1,6 +1,7 @@
 import type { SwingMeasurement, SwingPhase } from "./db";
 import { kp, mid, type PhaseIndices, type PoseFrame } from "./swingPhases";
-import type { Handedness, MetricKey, SwingView } from "./swingBaseline";
+import type { Handedness, MetricKey, SeqPart, SwingView } from "./swingBaseline";
+import { P_KEYS, type PKey, type Positions } from "./swingPositions";
 
 // Turns tracked poses into the numbers on the results screen. Every value is
 // null rather than a guess when the points it needs weren't seen clearly.
@@ -46,6 +47,78 @@ export function turnFrom(address: PoseFrame, at: PoseFrame, part: "shoulder" | "
   const a = yaw(address, part), b = yaw(at, part);
   if (a == null || b == null) return null;
   return Math.round(Math.abs(wrap(b - a)));
+}
+
+// Turn from address with a direction: positive = turned back (the way the
+// backswing goes), negative = turned through toward the target. `backSign`
+// says which way "back" is for this golfer and camera; see backSignOf.
+export function signedTurn(address: PoseFrame, at: PoseFrame, part: "shoulder" | "hip", backSign: number): number | null {
+  const a = yaw(address, part), b = yaw(at, part);
+  if (a == null || b == null) return null;
+  return Math.round(wrap(b - a) * backSign);
+}
+
+// The shoulders' turn at the top is big and unambiguous, so its direction
+// defines "back"; the hips are the fallback.
+export function backSignOf(address: PoseFrame, top: PoseFrame): number | null {
+  for (const part of ["shoulder", "hip"] as const) {
+    const a = yaw(address, part), b = yaw(top, part);
+    if (a != null && b != null && Math.abs(wrap(b - a)) > 5) return Math.sign(wrap(b - a));
+  }
+  return null;
+}
+
+// Shoulder line against the horizontal, positive when the lead shoulder is
+// the lower one (y points down).
+export function shoulderTilt(f: PoseFrame, lead: Side): number | null {
+  const l = kp3(f, `${lead}_shoulder`), t = kp3(f, `${lead === "left" ? "right" : "left"}_shoulder`);
+  if (!l || !t) return null;
+  return Math.round(deg(Math.atan2(l.y - t.y, Math.hypot(l.x - t.x, l.z - t.z))));
+}
+
+// Which segment reaches its top rotational speed first in the downswing.
+// Hips and shoulders: rate of turn seen from above. Arms: rate the lead
+// arm's direction changes. Needs the dense frames between top and impact;
+// null when too few of them were readable.
+export function downswingSequence(frames: PoseFrame[], top: number, impact: number, lead: Side): SeqPart[] | null {
+  const idx: number[] = [];
+  for (let i = top; i <= Math.min(impact + 2, frames.length - 1); i++) idx.push(i);
+  if (idx.length < 6) return null;
+  const armDir = (f: PoseFrame) => {
+    const s = kp3(f, `${lead}_shoulder`), w = kp3(f, `${lead}_wrist`);
+    if (!s || !w) return null;
+    const v = { x: w.x - s.x, y: w.y - s.y, z: w.z - s.z };
+    const n = Math.hypot(v.x, v.y, v.z);
+    return n > 0 ? { x: v.x / n, y: v.y / n, z: v.z / n } : null;
+  };
+  const peakT = (rate: (a: PoseFrame, b: PoseFrame) => number | null): number | null => {
+    let best = -1, bestT: number | null = null, n = 0;
+    for (let k = 1; k < idx.length; k++) {
+      const a = frames[idx[k - 1]], b = frames[idx[k]];
+      const dt = (b.t - a.t) / 1000;
+      if (dt <= 0) continue;
+      const r = rate(a, b);
+      if (r == null) continue;
+      n++;
+      if (r / dt > best) { best = r / dt; bestT = (a.t + b.t) / 2; }
+    }
+    return n >= 4 ? bestT : null;
+  };
+  const yawRate = (part: "shoulder" | "hip") => (a: PoseFrame, b: PoseFrame) => {
+    const ya = yaw(a, part), yb = yaw(b, part);
+    return ya == null || yb == null ? null : Math.abs(wrap(yb - ya));
+  };
+  const hips = peakT(yawRate("hip"));
+  const shoulders = peakT(yawRate("shoulder"));
+  const arms = peakT((a, b) => {
+    const u = armDir(a), v = armDir(b);
+    if (!u || !v) return null;
+    return deg(Math.acos(Math.max(-1, Math.min(1, u.x * v.x + u.y * v.y + u.z * v.z))));
+  });
+  if (hips == null || shoulders == null || arms == null) return null;
+  const order: [SeqPart, number][] = [["hips", hips], ["shoulders", shoulders], ["arms", arms]];
+  // stable sort keeps hips → shoulders → arms when two peaks share a frame
+  return order.sort((a, b) => a[1] - b[1]).map(([k]) => k);
 }
 
 // Angle at the lead elbow between upper arm and forearm, 180° = straight.
@@ -109,8 +182,13 @@ export function ballDirDownLine(f: PoseFrame): number | null {
 
 export type SwingMetrics = Partial<Record<MetricKey, number>>;
 
+// Turn at each P position, signed (see signedTurn), for the position strip.
+export type PositionReading = { t: number; shoulders: number | null; hips: number | null };
+
 export type SwingAnalysis = {
   metrics: SwingMetrics;
+  positions: Partial<Record<PKey, PositionReading>>;
+  sequence: SeqPart[] | null;
   backswingMs: number | null;
   downswingMs: number | null;
   measurements: Record<SwingPhase, SwingMeasurement>;
@@ -121,6 +199,7 @@ const PHASES: SwingPhase[] = ["address", "top", "impact", "finish"];
 export function measureSwing(
   frames: PoseFrame[],
   phases: PhaseIndices,
+  positions: Positions,
   view: SwingView,
   hand: Handedness,
   thumbnails: Record<SwingPhase, string>,
@@ -132,16 +211,22 @@ export function measureSwing(
   const put = (k: MetricKey, v: number | null) => { if (v != null && isFinite(v)) m[k] = v; };
 
   // tempo
-  const back = frames[phases.top].t - frames[phases.takeaway].t;
-  const down = frames[phases.impact].t - frames[phases.top].t;
-  const timingOk = back >= 300 && back <= 2500 && down >= 100 && down <= 700;
-  if (timingOk) put("tempo", round1(back / down));
+  const backMs = frames[phases.top].t - frames[phases.takeaway].t;
+  const downMs = frames[phases.impact].t - frames[phases.top].t;
+  const timingOk = backMs >= 300 && backMs <= 2500 && downMs >= 100 && downMs <= 700;
+  if (timingOk) put("tempo", round1(backMs / downMs));
 
   // rotation
-  put("shoulderTurnTop", turnFrom(addr, at.top, "shoulder"));
-  put("hipTurnTop", turnFrom(addr, at.top, "hip"));
-  put("hipTurnImpact", turnFrom(addr, at.impact, "hip"));
+  const back = backSignOf(addr, at.top);
+  const st = (f: PoseFrame, part: "shoulder" | "hip") => (back == null ? null : signedTurn(addr, f, part, back));
+  const shTop = st(at.top, "shoulder"), hipTop = st(at.top, "hip");
+  put("shoulderTurnTop", shTop);
+  put("hipTurnTop", hipTop);
+  if (shTop != null && hipTop != null) put("xFactorTop", shTop - hipTop);
+  const hipImp = st(at.impact, "hip");
+  put("hipTurnImpact", hipImp == null ? null : -hipImp); // open = turned through
   put("leadArmTop", leadArmAngle(at.top, lead));
+  put("shoulderTiltTop", shoulderTilt(at.top, lead));
 
   // posture and movement
   const mpp = metresPerPx(addr, view);
@@ -164,6 +249,8 @@ export function measureSwing(
       put("sideBendImpact", spineByPhase.impact ?? null);
       const hA = hips(addr), hT = hips(at.top);
       if (hA && hT) put("hipSwayTop", cm((hT.x - hA.x) * -toTarget));
+      const hI = hips(at.impact);
+      if (hA && hI) put("hipSlideImpact", cm((hI.x - hA.x) * toTarget));
       if (nA && nI) put("headSwayImpact", cm((nI.x - nA.x) * toTarget));
     }
   } else {
@@ -185,20 +272,29 @@ export function measureSwing(
   // nothing readable at all: tell the golfer to try again rather than show blanks
   if (Object.keys(m).length < 3) return null;
 
+  const readings: Partial<Record<PKey, PositionReading>> = {};
+  for (const k of P_KEYS) {
+    const i = positions[k];
+    if (i == null) continue;
+    readings[k] = { t: frames[i].t, shoulders: st(frames[i], "shoulder"), hips: st(frames[i], "hip") };
+  }
+
   const measurements = {} as Record<SwingPhase, SwingMeasurement>;
   for (const p of PHASES) {
     measurements[p] = {
       spineTiltDeg: spineByPhase[p] ?? 0,
-      shoulderTurnDeg: p === "address" ? 0 : turnFrom(addr, at[p], "shoulder") ?? 0,
-      hipTurnDeg: p === "address" ? 0 : turnFrom(addr, at[p], "hip") ?? 0,
+      shoulderTurnDeg: p === "address" ? 0 : Math.abs(st(at[p], "shoulder") ?? 0),
+      hipTurnDeg: p === "address" ? 0 : Math.abs(st(at[p], "hip") ?? 0),
       thumbnailDataUrl: thumbnails[p],
     };
   }
 
   return {
     metrics: m,
-    backswingMs: timingOk ? Math.round(back) : null,
-    downswingMs: timingOk ? Math.round(down) : null,
+    positions: readings,
+    sequence: downswingSequence(frames, phases.top, phases.impact, lead),
+    backswingMs: timingOk ? Math.round(backMs) : null,
+    downswingMs: timingOk ? Math.round(downMs) : null,
     measurements,
   };
 }

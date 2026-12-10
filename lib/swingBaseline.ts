@@ -16,10 +16,13 @@ export type MetricKey =
   | "tempo"
   | "shoulderTurnTop"
   | "hipTurnTop"
+  | "xFactorTop"
+  | "shoulderTiltTop"
   | "hipTurnImpact"
   | "leadArmTop"
   | "sideBendImpact"
   | "hipSwayTop"
+  | "hipSlideImpact"
   | "headSwayImpact"
   | "spineBendAddress"
   | "spineBendChange"
@@ -63,6 +66,20 @@ export const METRICS: MetricDef[] = [
     low: "Very little hip turn, which makes a full shoulder turn hard.",
   },
   {
+    key: "xFactorTop", label: "X-factor at the top", unit: "°", views: ["face", "dtl"],
+    range: { min: 20, max: 50 },
+    about: "How much further your shoulders turn than your hips: the coil.",
+    high: "A big coil. Powerful if your body can hold it without strain.",
+    low: "Shoulders and hips turning together, which stores little power.",
+  },
+  {
+    key: "shoulderTiltTop", label: "Shoulder tilt at the top", unit: "°", views: ["face", "dtl"],
+    range: { min: 25, max: 45 },
+    about: "How steeply your shoulders turn: lead shoulder below the trail one at the top.",
+    high: "A steep shoulder turn, which can tip into a reverse pivot.",
+    low: "A flat shoulder turn, which tends to swing the club around you.",
+  },
+  {
     key: "hipTurnImpact", label: "Hips open at impact", unit: "°", views: ["face", "dtl"],
     range: { min: 25, max: 50 },
     about: "How open your hips are to the target when you strike the ball.",
@@ -89,6 +106,13 @@ export const METRICS: MetricDef[] = [
     about: "How far your hips slide away from the target in the backswing.",
     high: "The hips slide away from the target instead of turning.",
     low: "The hips drift toward the target in the backswing, a reverse pivot.",
+  },
+  {
+    key: "hipSlideImpact", label: "Hip slide at impact", unit: "cm", views: ["face"],
+    range: { min: 4, max: 15 },
+    about: "How far your hips have shifted toward the target by impact.",
+    high: "The hips slide past the ball instead of turning.",
+    low: "Little shift toward the target, often hanging back on the trail foot.",
   },
   {
     key: "headSwayImpact", label: "Head movement at impact", unit: "cm", views: ["face"],
@@ -126,6 +150,14 @@ export const METRICS: MetricDef[] = [
     low: "The head rises through impact, often with a thin strike.",
   },
 ];
+
+// The order the body's segments reach top speed in the downswing. Good
+// swings run hips, then shoulders, then arms (Cheetham et al., the
+// "kinematic sequence"); arms or shoulders first is the classic cast or
+// over-the-top move.
+export type SeqPart = "hips" | "shoulders" | "arms";
+export const SEQ_GOOD: SeqPart[] = ["hips", "shoulders", "arms"];
+export const SEQ_LABEL: Record<SeqPart, string> = { hips: "Hips", shoulders: "Shoulders", arms: "Arms" };
 
 export const METRIC_BY_KEY = Object.fromEntries(METRICS.map((m) => [m.key, m])) as Record<MetricKey, MetricDef>;
 

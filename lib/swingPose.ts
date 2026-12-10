@@ -158,20 +158,23 @@ export async function analyzeSwingVideo(
   }
 }
 
-// A single-frame snapshot as a small data URL, for the results screen —
-// never the full clip.
-export async function frameThumbnail(blob: Blob, tSeconds: number, maxWidth = 160): Promise<string> {
+// Several snapshots from one decode of the clip (the P1–P10 strip).
+export async function frameThumbnails(blob: Blob, tSeconds: number[], maxWidth = 160): Promise<string[]> {
   const video = await loadVideo(blob);
   try {
-    await seekTo(video, tSeconds);
     const scale = maxWidth / video.videoWidth;
     const canvas = document.createElement("canvas");
     canvas.width = maxWidth;
     canvas.height = Math.round(video.videoHeight * scale);
     const ctx = canvas.getContext("2d");
     if (!ctx) throw new Error("Canvas unavailable");
-    ctx.drawImage(video, 0, 0, canvas.width, canvas.height);
-    return canvas.toDataURL("image/jpeg", 0.7);
+    const out: string[] = [];
+    for (const t of tSeconds) {
+      await seekTo(video, t);
+      ctx.drawImage(video, 0, 0, canvas.width, canvas.height);
+      out.push(canvas.toDataURL("image/jpeg", 0.7));
+    }
+    return out;
   } finally {
     URL.revokeObjectURL(video.src);
   }
