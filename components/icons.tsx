@@ -50,6 +50,11 @@ export const GLYPHS: Record<string, Glyph> = {
 
   // actions
   play_arrow: { d: <path d="M8 5.6v12.8a1 1 0 0 0 1.5.86l10.2-6.4a1 1 0 0 0 0-1.72L9.5 4.74A1 1 0 0 0 8 5.6z" fill="currentColor" stroke="none" /> },
+  pause: { d: <><rect x="6.5" y="5" width="3.6" height="14" rx="1" fill="currentColor" stroke="none" /><rect x="13.9" y="5" width="3.6" height="14" rx="1" fill="currentColor" stroke="none" /></> },
+  // frame step: a bar and a small play triangle, pointing each way
+  skip_next: { d: <>{p("M18 6v12")}{p("M6 7.2v9.6l8-4.8z")}</> },
+  skip_previous: { d: <>{p("M6 6v12")}{p("M18 7.2v9.6l-8-4.8z")}</> },
+  ink_eraser: { d: <>{p("M15.5 4.5l4 4L10 18H6l-2-2 11.5-11.5z")}{p("M9 9l6 6")}{p("M10 18h10")}</> },
   edit: { d: p("M4 20h4L19 9a2.12 2.12 0 0 0-3-3L5 17v3zM14 7l3 3") },
   edit_note: { d: p("M4 6h11M4 11h7M4 16h4M13 20h3l6-6-3-3-6 6v3z") },
   delete: { d: p("M4 7h16M9 7V4.5h6V7M6 7l1 13h10l1-13M10 11v6M14 11v6") },

@@ -4,10 +4,17 @@ import { useEffect, useRef, useState } from "react";
 import { Icon } from "./Icon";
 import { useToast } from "./Toast";
 import { tapFx, bumpFx, doneFx } from "@/lib/haptics";
-import { uuid, saveSwing, SwingPhase } from "@/lib/db";
+import {
+  uuid, saveSwing, deleteSwing, allSwings, saveSwingClip, getSwingClip, swingClipIds,
+  type SwingPhase, type SavedSwing,
+} from "@/lib/db";
+import { SwingReplay } from "./SwingReplay";
+import { packFrames, type PackedFrame } from "@/lib/swingReplay";
 import { detectPhases, smoothFrames } from "@/lib/swingPhases";
-import { measureSwing, type SwingAnalysis } from "@/lib/swingMetrics";
-import { METRICS, statusFor, formatMetric, SEQ_GOOD, SEQ_LABEL, type Handedness, type SwingView } from "@/lib/swingBaseline";
+import { measureSwing, type PositionReading, type SwingMetrics } from "@/lib/swingMetrics";
+import {
+  METRICS, statusFor, formatMetric, SEQ_GOOD, SEQ_LABEL, type Handedness, type SeqPart, type SwingView,
+} from "@/lib/swingBaseline";
 import { detectPositions, P_KEYS, P_LABEL, P_HINT, type PKey } from "@/lib/swingPositions";
 import { localDate } from "@/lib/date";
 
@@ -31,22 +38,55 @@ const MOTION_THRESHOLD = 18; // above this counts as "something moved"
 const QUIET_STREAK_NEEDED = 8; // consecutive quiet samples (~0.7s) before arming
 
 type Stage = "intro" | "camera" | "recording" | "processing" | "results";
+
+// What the results screen shows: a swing just recorded, or one reopened from
+// the list. `clip` is null when there's no video (saving it was off, or it
+// was pruned as one of the older ones).
+type Shown = {
+  swingId: string;
+  fresh: boolean;
+  date: string;
+  view: SwingView;
+  metrics: SwingMetrics;
+  positions: Partial<Record<PKey, PositionReading>>;
+  sequence: SeqPart[] | null;
+  backswingMs: number | null;
+  downswingMs: number | null;
+  thumbs: Partial<Record<PKey, string>>;
+  clip: { blob: Blob; frames: PackedFrame[] } | null;
+};
+
+const KEEP_KEY = "swingKeepVideo";
 type ArmState = "settling" | "ready" | null;
 
 const today = () => localDate();
 
-// Stage 1 of the swing-check feature (see the plan doc): record a swing,
-// run on-device pose estimation, show the golfer their own measured joint
-// angles at each phase. No judgement, no fault language — there's no
-// reference baseline to compare against yet. The raw video is processed
-// entirely on-device and discarded once the measurements are computed;
-// only the derived numbers and small thumbnails are stored.
+// Swing check: record a swing, run pose estimation on the device, and show
+// the golfer's positions (P1–P10), measurements against typical ranges, the
+// downswing sequence, and a slow-motion replay with the skeleton drawn over
+// it. The video never leaves the phone. It's kept on the phone for replay
+// (the newest MAX_CLIPS, never in backups) unless the golfer turns that off,
+// and deleting a swing deletes its video.
 export function SwingCheck({ onBack }: { onBack: () => void }) {
   const [supported, setSupported] = useState(false);
   const [checked, setChecked] = useState(false);
   const [stage, setStage] = useState<Stage>("intro");
   const [progress, setProgress] = useState(0);
-  const [analysis, setAnalysis] = useState<(SwingAnalysis & { view: SwingView; thumbs: Partial<Record<PKey, string>> }) | null>(null);
+  const [shown, setShown] = useState<Shown | null>(null);
+  const [jump, setJump] = useState<{ t: number; n: number } | null>(null);
+  const [confirmDel, setConfirmDel] = useState(false);
+  // past swings measured the current way, newest first, and which have video
+  const [past, setPast] = useState<SavedSwing[]>([]);
+  const [withVideo, setWithVideo] = useState<Set<string>>(new Set());
+  const [keepVideo, setKeepVideoState] = useState(true);
+  useEffect(() => {
+    try { if (localStorage.getItem(KEEP_KEY) === "0") setKeepVideoState(false); } catch { /* ignore */ }
+  }, []);
+  const setKeepVideo = (on: boolean) => {
+    tapFx();
+    setKeepVideoState(on);
+    try { localStorage.setItem(KEEP_KEY, on ? "1" : "0"); } catch { /* ignore */ }
+  };
   const [autoDetect, setAutoDetect] = useState(true);
   // which outline to line up against; face-on is what the angles are built for
   const [view, setViewState] = useState<GuideView>("face");
@@ -92,6 +132,17 @@ export function SwingCheck({ onBack }: { onBack: () => void }) {
     setSupported(typeof navigator !== "undefined" && !!navigator.mediaDevices?.getUserMedia);
     setChecked(true);
   }, []);
+
+  useEffect(() => {
+    if (stage !== "intro") return;
+    let live = true;
+    Promise.all([allSwings(), swingClipIds()]).then(([all, ids]) => {
+      if (!live) return;
+      setPast(all.filter((s) => s.v === 2).reverse());
+      setWithVideo(ids);
+    }).catch(() => { /* the list is a convenience; recording still works */ });
+    return () => { live = false; };
+  }, [stage]);
 
   const mountedRef = useRef(true);
   useEffect(() => {
@@ -297,17 +348,29 @@ export function SwingCheck({ onBack }: { onBack: () => void }) {
         return;
       }
       doneFx();
-      setAnalysis({ ...result, view, thumbs });
+      const id = uuid();
+      const packed = packFrames(frames);
+      setShown({
+        swingId: id, fresh: true, date: today(), view,
+        metrics: result.metrics, positions: result.positions, sequence: result.sequence,
+        backswingMs: result.backswingMs, downswingMs: result.downswingMs,
+        thumbs, clip: { blob, frames: packed },
+      });
+      setJump(null);
+      setConfirmDel(false);
       setStage("results");
       // results are already on screen — a failed save shouldn't bounce the
       // golfer back to the camera, just tell them it wasn't kept
+      const createdAt = Date.now();
       saveSwing({
-        id: uuid(), date: today(), measurements: result.measurements, createdAt: Date.now(),
-        v: 2, view, hand, metrics: result.metrics,
+        id, date: today(), measurements: result.measurements, createdAt,
+        v: 2, view, hand, metrics: result.metrics, positions: result.positions,
         ...(result.backswingMs != null ? { backswingMs: result.backswingMs } : {}),
         ...(result.downswingMs != null ? { downswingMs: result.downswingMs } : {}),
         ...(result.sequence ? { sequence: result.sequence } : {}),
-      }).catch(() => toast.show("Couldn't save this swing to your history"));
+      })
+        .then(() => (keepVideo ? saveSwingClip({ id, blob, frames: packed, createdAt }) : undefined))
+        .catch(() => toast.show("Couldn't save this swing to your history"));
     } catch {
       await retryCapture("Something went wrong analyzing that clip — try again");
     }
@@ -337,7 +400,40 @@ export function SwingCheck({ onBack }: { onBack: () => void }) {
 
   const restart = () => {
     tapFx();
-    setAnalysis(null);
+    setShown(null);
+    setStage("intro");
+  };
+
+  const openPast = async (s: SavedSwing) => {
+    tapFx();
+    const clip = await getSwingClip(s.id).catch(() => undefined);
+    setShown({
+      swingId: s.id, fresh: false, date: s.date, view: s.view ?? "face",
+      metrics: s.metrics ?? {}, positions: (s.positions ?? {}) as Partial<Record<PKey, PositionReading>>,
+      sequence: s.sequence ?? null, backswingMs: s.backswingMs ?? null, downswingMs: s.downswingMs ?? null,
+      thumbs: {
+        P1: s.measurements.address.thumbnailDataUrl, P4: s.measurements.top.thumbnailDataUrl,
+        P7: s.measurements.impact.thumbnailDataUrl, P10: s.measurements.finish.thumbnailDataUrl,
+      },
+      clip: clip ? { blob: clip.blob, frames: clip.frames } : null,
+    });
+    setJump(null);
+    setConfirmDel(false);
+    setStage("results");
+  };
+
+  const removeShown = async () => {
+    if (!shown) return;
+    if (!confirmDel) { tapFx(); setConfirmDel(true); return; }
+    tapFx();
+    try {
+      await deleteSwing(shown.swingId);
+      toast.show("Swing and its video deleted");
+    } catch {
+      toast.show("Couldn't delete that swing");
+      return;
+    }
+    setShown(null);
     setStage("intro");
   };
 
@@ -370,10 +466,16 @@ export function SwingCheck({ onBack }: { onBack: () => void }) {
             <div className="fault-note">
               <span className="icon-tile sm dim"><Icon name="info" size={15} /></span>
               <span>
-                Processed entirely on this device — the video never leaves your phone, and
-                isn&apos;t saved. Only the measured numbers are kept.
+                Processed entirely on this device — the video never leaves your phone.
+                {keepVideo
+                  ? " It's kept on the phone so you can replay it (your 20 newest), never in backups, and deleting a swing deletes its video."
+                  : " Videos aren't being kept: you can replay a swing right after recording it, then only the numbers stay."}
               </span>
             </div>
+            <button className="swingcheck-autotoggle" onClick={() => setKeepVideo(!keepVideo)}>
+              <Icon name={keepVideo ? "toggle_on" : "toggle_off"} size={20} fill={keepVideo} />
+              {keepVideo ? "Keeping videos for replay — tap to stop" : "Not keeping videos — tap to keep them"}
+            </button>
             <div className="swingcheck-setup">
               <div className="rgrp-lbl">You swing</div>
               <div className="seg swingcheck-views" role="group" aria-label="Handedness">
@@ -393,6 +495,27 @@ export function SwingCheck({ onBack }: { onBack: () => void }) {
             <button className="cta" onClick={startCamera}>
               <Icon name="videocam" size={22} fill />Start camera
             </button>
+            {past.length > 0 && (
+              <div className="swingcheck-past">
+                <div className="rgrp-lbl">Your swings</div>
+                {past.slice(0, 12).map((s) => (
+                  <button key={s.id} className="swingcheck-past-row" onClick={() => openPast(s)}>
+                    {/* eslint-disable-next-line @next/next/no-img-element */}
+                    {s.measurements.top.thumbnailDataUrl && <img src={s.measurements.top.thumbnailDataUrl} alt="" className="swingcheck-past-thumb" />}
+                    <span className="swingcheck-past-main">
+                      <b>{fmtDay(s.date)}</b>
+                      <small>
+                        {s.view === "dtl" ? "Down the line" : "Face-on"}
+                        {s.metrics?.tempo != null && ` · tempo ${s.metrics.tempo.toFixed(1)}:1`}
+                        {s.metrics?.shoulderTurnTop != null && ` · turn ${s.metrics.shoulderTurnTop}°`}
+                      </small>
+                    </span>
+                    {withVideo.has(s.id) && <Icon name="play_arrow" size={18} color="var(--icon-muted)" />}
+                    <Icon name="chevron_right" size={20} color="var(--icon-muted)" />
+                  </button>
+                ))}
+              </div>
+            )}
           </div>
         )}
 
@@ -461,23 +584,46 @@ export function SwingCheck({ onBack }: { onBack: () => void }) {
           </div>
         )}
 
-        {stage === "results" && analysis && (
+        {stage === "results" && shown && (
           <div className="swingcheck-results">
+            {!shown.fresh && <div className="rgrp-lbl">{fmtDay(shown.date)}</div>}
+            {shown.clip ? (
+              <SwingReplay
+                clip={shown.clip.blob}
+                frames={shown.clip.frames}
+                marks={P_KEYS.filter((k) => shown.positions[k]).map((k) => ({ key: k, label: P_LABEL[k], t: shown.positions[k]!.t }))}
+                jump={jump}
+              />
+            ) : !shown.fresh && (
+              <div className="fault-note">
+                <span className="icon-tile sm dim"><Icon name="videocam_off" size={15} /></span>
+                <span>No video for this swing: it wasn&apos;t kept, or it was older than your 20 newest.</span>
+              </div>
+            )}
+
             <div className="swingcheck-strip" role="list" aria-label="Swing positions">
               {P_KEYS.map((k) => {
-                const r = analysis.positions[k];
-                const src = analysis.thumbs[k];
+                const r = shown.positions[k];
+                const src = shown.thumbs[k];
+                const canJump = !!r && !!shown.clip;
                 return (
                   <div className={"swingcheck-pos" + (r ? "" : " missing")} role="listitem" key={k}>
-                    {src
-                      // eslint-disable-next-line @next/next/no-img-element
-                      ? <img src={src} alt={`${k}, ${P_LABEL[k]}`} className="swingcheck-thumb" />
-                      : <div className="swingcheck-thumb" aria-hidden />}
-                    <div className="swingcheck-pos-k num">{k}</div>
-                    <div className="swingcheck-pos-lbl">{P_LABEL[k]}</div>
-                    <div className="swingcheck-pos-sub">
-                      {!r ? "Not seen in the clip" : k === "P1" ? P_HINT[k] : <TurnReading r={r} />}
-                    </div>
+                    <button
+                      className="swingcheck-pos-btn"
+                      disabled={!canJump}
+                      onClick={() => { tapFx(); setJump({ t: r!.t, n: Date.now() }); window.scrollTo({ top: 0, behavior: "smooth" }); }}
+                      aria-label={canJump ? `Show ${k} in the replay` : undefined}
+                    >
+                      {src
+                        // eslint-disable-next-line @next/next/no-img-element
+                        ? <img src={src} alt={`${k}, ${P_LABEL[k]}`} className="swingcheck-thumb" />
+                        : <div className="swingcheck-thumb" aria-hidden />}
+                      <div className="swingcheck-pos-k num">{k}</div>
+                      <div className="swingcheck-pos-lbl">{P_LABEL[k]}</div>
+                      <div className="swingcheck-pos-sub">
+                        {!r ? "Not seen in the clip" : k === "P1" ? P_HINT[k] : <TurnReading r={r} />}
+                      </div>
+                    </button>
                   </div>
                 );
               })}
@@ -485,10 +631,10 @@ export function SwingCheck({ onBack }: { onBack: () => void }) {
 
             <div className="swingcheck-metrics">
               <div className="rgrp-lbl">
-                {analysis.view === "face" ? "Measured face-on" : "Measured down the line"}
+                {shown.view === "face" ? "Measured face-on" : "Measured down the line"}
               </div>
-              {METRICS.filter((d) => d.views.includes(analysis.view)).map((def) => {
-                const v = analysis.metrics[def.key];
+              {METRICS.filter((d) => d.views.includes(shown.view)).map((def) => {
+                const v = shown.metrics[def.key];
                 const status = v == null ? null : statusFor(v, def.range);
                 const note = status === "high" ? def.high : status === "low" ? def.low : "";
                 return (
@@ -501,8 +647,8 @@ export function SwingCheck({ onBack }: { onBack: () => void }) {
                       {v == null
                         ? "Couldn't see this clearly in the clip"
                         : `${note || def.about} Typical: ${formatMetric(def, def.range.min)} to ${formatMetric(def, def.range.max)}.`}
-                      {def.key === "tempo" && analysis.backswingMs != null && analysis.downswingMs != null && (
-                        <> Backswing {(analysis.backswingMs / 1000).toFixed(2)}s, downswing {(analysis.downswingMs / 1000).toFixed(2)}s.</>
+                      {def.key === "tempo" && shown.backswingMs != null && shown.downswingMs != null && (
+                        <> Backswing {(shown.backswingMs / 1000).toFixed(2)}s, downswing {(shown.downswingMs / 1000).toFixed(2)}s.</>
                       )}
                     </div>
                   </div>
@@ -510,7 +656,7 @@ export function SwingCheck({ onBack }: { onBack: () => void }) {
               })}
             </div>
 
-            {analysis.sequence && <SequenceCard seq={analysis.sequence} />}
+            {shown.sequence && <SequenceCard seq={shown.sequence} />}
 
             <div className="fault-note">
               <span className="icon-tile sm dim"><Icon name="info" size={15} /></span>
@@ -521,13 +667,23 @@ export function SwingCheck({ onBack }: { onBack: () => void }) {
               </span>
             </div>
             <button className="cta" onClick={restart}>
-              <Icon name="videocam" size={22} fill />Record another
+              <Icon name={shown.fresh ? "videocam" : "arrow_back"} size={22} fill={shown.fresh} />
+              {shown.fresh ? "Record another" : "Back to your swings"}
+            </button>
+            <button className={"swingcheck-delete" + (confirmDel ? " confirm" : "")} onClick={removeShown}>
+              <Icon name="delete" size={17} />
+              {confirmDel ? "Tap again to delete this swing and its video" : "Delete this swing"}
             </button>
           </div>
         )}
       </div>
     </>
   );
+}
+
+function fmtDay(iso: string) {
+  const d = new Date(iso + "T12:00:00");
+  return isNaN(d.getTime()) ? iso : d.toLocaleDateString(undefined, { weekday: "short", day: "numeric", month: "short" });
 }
 
 // Turn at a position: + is turned back, − is turned through (open).

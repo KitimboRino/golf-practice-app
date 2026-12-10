@@ -115,10 +115,27 @@ export type SavedSwing = {
   backswingMs?: number;
   downswingMs?: number;
   sequence?: SeqPart[]; // downswing order the segments peaked in, first to last
+  // turn at each P position (ms into the clip, signed degrees) — small, and
+  // lets a saved swing's replay jump to its positions
+  positions?: Partial<Record<string, { t: number; shoulders: number | null; hips: number | null }>>;
   createdAt: number;
   updatedAt: number;
   deleted?: boolean;
 };
+
+// The recorded clip for a swing, plus the tracked body points for drawing
+// the skeleton over it. Kept in its own store so the swing list, Trends and
+// backups never load megabytes of video, and only on this device: never in
+// a backup, never sent anywhere. Pruned to the newest MAX_CLIPS.
+export type SwingClip = {
+  id: string; // the swing's id
+  blob: Blob;
+  // per analysed frame: ms into the clip, then x, y, score for each of
+  // BlazePose's 33 points (pixels), flattened to keep it compact
+  frames: { t: number; k: number[] }[];
+  createdAt: number;
+};
+export const MAX_CLIPS = 20;
 
 export type SwingInput = Omit<SavedSwing, "updatedAt" | "deleted"> & {
   updatedAt?: number;
@@ -153,6 +170,7 @@ class RangeCardDB extends Dexie {
   rounds!: Table<SavedRound, string>;
   games!: Table<GameAttempt, string>;
   swings!: Table<SavedSwing, string>;
+  swingClips!: Table<SwingClip, string>;
   // meta uses out-of-line keys (Dexie spec ""), matching the original idb store
   meta!: Table<unknown, string>;
 
@@ -216,6 +234,17 @@ class RangeCardDB extends Dexie {
       rounds: "id, date, updatedAt",
       games: "id, gameId, date, updatedAt",
       swings: "id, date, updatedAt",
+    });
+
+    // v7 — adds `swingClips`: the videos behind swing-check replays.
+    // Existing stores unchanged; no upgrade function needed.
+    this.version(7).stores({
+      sessions: "id, date, weekId, updatedAt",
+      meta: "",
+      rounds: "id, date, updatedAt",
+      games: "id, gameId, date, updatedAt",
+      swings: "id, date, updatedAt",
+      swingClips: "id, createdAt",
     });
   }
 }
@@ -309,15 +338,35 @@ export async function allSwings(): Promise<SavedSwing[]> {
 
 export async function deleteSwing(id: string) {
   await db.swings.update(id, { deleted: true, updatedAt: Date.now() });
+  await db.swingClips.delete(id); // the video goes for good, not soft-deleted
+}
+
+export async function saveSwingClip(clip: SwingClip) {
+  await db.swingClips.put(clip);
+  // keep the newest MAX_CLIPS; older swings keep their numbers, lose the video
+  const n = await db.swingClips.count();
+  if (n > MAX_CLIPS) {
+    const old = await db.swingClips.orderBy("createdAt").limit(n - MAX_CLIPS).primaryKeys();
+    await db.swingClips.bulkDelete(old);
+  }
+}
+
+export async function getSwingClip(id: string): Promise<SwingClip | undefined> {
+  return db.swingClips.get(id);
+}
+
+export async function swingClipIds(): Promise<Set<string>> {
+  return new Set(await db.swingClips.toCollection().primaryKeys());
 }
 
 // Wipe everything — sessions, rounds, games, swings and settings. Used by "Reset app".
 export async function wipeAll() {
-  await db.transaction("rw", db.sessions, db.rounds, db.games, db.swings, db.meta, async () => {
+  await db.transaction("rw", [db.sessions, db.rounds, db.games, db.swings, db.swingClips, db.meta], async () => {
     await db.sessions.clear();
     await db.rounds.clear();
     await db.games.clear();
     await db.swings.clear();
+    await db.swingClips.clear();
     await db.meta.clear();
   });
 }
@@ -565,6 +614,15 @@ export async function importBackup(text: string): Promise<ImportResult> {
       if (Array.isArray(seq) && seq.length === 3 &&
           new Set(seq).size === 3 && seq.every((x: unknown) => x === "hips" || x === "shoulders" || x === "arms")) {
         v2.sequence = seq as SeqPart[];
+      }
+      if (r.positions && typeof r.positions === "object") {
+        const positions: NonNullable<SavedSwing["positions"]> = {};
+        for (let n = 1; n <= 10; n++) {
+          const q = r.positions[`P${n}`];
+          if (!q || typeof q !== "object" || !(typeof q.t === "number" && q.t >= 0 && q.t < 60_000)) continue;
+          positions[`P${n}`] = { t: Math.round(q.t), shoulders: deg(q.shoulders), hips: deg(q.hips) };
+        }
+        v2.positions = positions;
       }
     }
     swingRecs.push({
