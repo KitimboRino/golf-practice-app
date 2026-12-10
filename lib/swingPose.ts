@@ -2,13 +2,24 @@ import * as tf from "@tensorflow/tfjs";
 import "@tensorflow/tfjs-backend-webgl";
 import * as poseDetection from "@tensorflow-models/pose-detection";
 import type { PoseFrame } from "./swingPhases";
+import { roughPhases } from "./swingPhases";
 
-// Self-hosted (public/models/movenet-lightning/, precached in public/sw.js)
-// rather than loaded from TF Hub/Kaggle — keeps the CSP's connect-src
-// untouched and means swing check works fully offline after the first load,
-// same reasoning as every other feature in this app.
-const MODEL_URL = "/models/movenet-lightning/model.json";
-const SAMPLE_FPS = 15; // sampled, not every encoded frame — plenty for a swing
+// BlazePose (full) on the TF.js runtime, self-hosted (public/models/, precached
+// in public/sw.js) rather than loaded from TF Hub/Kaggle, so the CSP's
+// connect-src stays untouched and swing check works offline after the first
+// load. Chosen over MoveNet for two things the measurements need: 3D "world"
+// keypoints in metres (real shoulder and hip rotation, not a line's tilt in
+// the picture) and heel/toe points.
+const DETECTOR_URL = "/models/blazepose-detector/model.json";
+const LANDMARK_URL = "/models/blazepose-landmark-full/model.json";
+
+// Two passes. The first samples the whole clip coarsely to find the swing;
+// the second fills in every frame from just before the top to just after
+// impact, where the club moves fastest and a coarse sample misses impact.
+const COARSE_FPS = 20;
+const DENSE_FPS = 60;
+const DENSE_LEAD_S = 0.12; // before the top
+const DENSE_TAIL_S = 0.2; // after impact
 
 let detectorPromise: Promise<poseDetection.PoseDetector> | null = null;
 
@@ -17,11 +28,19 @@ function getDetector(): Promise<poseDetection.PoseDetector> {
     detectorPromise = (async () => {
       await tf.setBackend("webgl");
       await tf.ready();
-      return poseDetection.createDetector(poseDetection.SupportedModels.MoveNet, {
-        modelType: poseDetection.movenet.modelType.SINGLEPOSE_LIGHTNING,
-        modelUrl: MODEL_URL,
+      return poseDetection.createDetector(poseDetection.SupportedModels.BlazePose, {
+        runtime: "tfjs",
+        modelType: "full",
+        // our own centred filter runs over the finished clip (lib/swingPhases.ts);
+        // the built-in one is for live video and lags behind a fast downswing
+        enableSmoothing: false,
+        detectorModelUrl: DETECTOR_URL,
+        landmarkModelUrl: LANDMARK_URL,
       });
-    })();
+    })().catch((e) => {
+      detectorPromise = null; // let a later attempt retry rather than cache the failure
+      throw e;
+    });
   }
   return detectorPromise;
 }
@@ -88,25 +107,51 @@ export async function analyzeSwingVideo(
     const duration = isFinite(video.duration)
       ? Math.min(video.duration, MAX_CLIP_SECONDS)
       : MAX_CLIP_SECONDS;
-    const step = 1 / SAMPLE_FPS;
     const canvas = document.createElement("canvas");
     canvas.width = video.videoWidth;
     canvas.height = video.videoHeight;
     const ctx = canvas.getContext("2d");
     if (!ctx) throw new Error("Canvas unavailable");
 
-    const times: number[] = [];
-    for (let t = 0; t < duration; t += step) times.push(t);
-
-    const frames: PoseFrame[] = [];
-    for (let i = 0; i < times.length; i++) {
-      const t = times[i];
+    const poseAt = async (t: number): Promise<PoseFrame | null> => {
       await seekTo(video, t);
       ctx.drawImage(video, 0, 0, canvas.width, canvas.height);
       const poses = await detector.estimatePoses(canvas, { flipHorizontal: false });
-      if (poses[0]) frames.push({ keypoints: poses[0].keypoints, t: t * 1000 });
-      onProgress?.(Math.round(((i + 1) / times.length) * 100));
+      const p = poses[0];
+      if (!p) return null;
+      return { keypoints: p.keypoints, keypoints3D: p.keypoints3D, t: t * 1000, h: canvas.height };
+    };
+
+    // pass 1 — coarse, whole clip. Progress 0–70%.
+    const coarse: number[] = [];
+    for (let t = 0; t < duration; t += 1 / COARSE_FPS) coarse.push(t);
+    detector.reset();
+    const frames: PoseFrame[] = [];
+    for (let i = 0; i < coarse.length; i++) {
+      const f = await poseAt(coarse[i]);
+      if (f) frames.push(f);
+      onProgress?.(Math.round(((i + 1) / coarse.length) * 70));
     }
+
+    // pass 2 — dense, top to just after impact. Progress 70–100%.
+    const rough = roughPhases(frames);
+    if (rough) {
+      const from = Math.max(0, frames[rough.top].t / 1000 - DENSE_LEAD_S);
+      const to = Math.min(duration, frames[rough.impact].t / 1000 + DENSE_TAIL_S);
+      const have = new Set(frames.map((f) => Math.round(f.t)));
+      const dense: number[] = [];
+      for (let t = from; t <= to; t += 1 / DENSE_FPS) {
+        if (!have.has(Math.round(t * 1000))) dense.push(t);
+      }
+      detector.reset();
+      for (let i = 0; i < dense.length; i++) {
+        const f = await poseAt(dense[i]);
+        if (f) frames.push(f);
+        onProgress?.(70 + Math.round(((i + 1) / dense.length) * 30));
+      }
+      frames.sort((a, b) => a.t - b.t);
+    }
+    onProgress?.(100);
     return frames;
   } finally {
     URL.revokeObjectURL(video.src);

@@ -1363,15 +1363,23 @@ body:has(.swingcheck-capture) .app { padding-bottom: calc(24px + env(safe-area-i
   display: flex; flex-direction: column;
 }
 .swingcheck-thumb { width: 100%; aspect-ratio: 3 / 4; object-fit: cover; display: block; background: var(--recessed); }
-.swingcheck-phase-lbl { font-size: 13px; font-weight: 800; padding: 9px 10px 2px; }
-.swingcheck-phase-vals { display: flex; flex-direction: column; gap: 2px; padding: 2px 10px 10px; font-size: 11.5px; color: var(--muted); }
-/* low/high = "outside the typical band", not "wrong" — a neutral info tone,
-   not the app's usual clay "bad" colour, since this is a rough compass
-   reading against a synthesized baseline, not a verdict (see the note above
-   the results grid). */
-.swingcheck-val.low::before { content: "↓ "; }
-.swingcheck-val.high::before { content: "↑ "; }
-.swingcheck-val.low, .swingcheck-val.high { color: var(--blue-icon); font-weight: 700; }
+.swingcheck-phase-lbl { font-size: 13px; font-weight: 800; padding: 9px 10px 10px; }
+
+.swingcheck-metrics {
+  background: var(--glass); border: 1px solid var(--edge); border-radius: 16px;
+  padding: 12px 14px 4px;
+}
+.swingcheck-metric { padding: 10px 0; border-top: 1px solid var(--hairline); }
+.swingcheck-metrics .rgrp-lbl + .swingcheck-metric { border-top: 0; }
+.swingcheck-metric-top { display: flex; align-items: baseline; justify-content: space-between; gap: 12px; }
+.swingcheck-metric-lbl { font-size: 14px; font-weight: 700; }
+.swingcheck-metric-val { font-size: 17px; font-weight: 800; white-space: nowrap; }
+.swingcheck-metric-sub { font-size: 12.5px; line-height: 1.45; color: var(--muted); margin-top: 3px; text-wrap: pretty; }
+/* "off" = outside the typical band, not "wrong": a neutral info tone rather
+   than the app's clay "bad" colour, since the band is a rough compass from
+   published figures, not a verdict (see the note under the results). */
+.swingcheck-metric.off .swingcheck-metric-val { color: var(--blue-icon); }
+.swingcheck-metric.off .swingcheck-metric-val::before { content: "● "; font-size: 9px; vertical-align: 3px; }
 
 @media (prefers-reduced-motion: reduce) {
   .swingcheck-dot, .swingcheck-spinner { animation: none; }

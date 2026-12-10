@@ -82,7 +82,7 @@ const nextConfig = {
   turbopack: {
     resolveAlias: {
       // pose-detection imports `Pose` from this global-script package, which
-      // has no ES exports and fails the Turbopack build. Unused here (MoveNet
+      // has no ES exports and fails the Turbopack build. Unused here (BlazePose
       // on TF.js) — see lib/shims/mediapipe-pose.ts.
       "@mediapipe/pose": "./lib/shims/mediapipe-pose.ts",
     },

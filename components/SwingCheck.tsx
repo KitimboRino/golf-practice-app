@@ -4,10 +4,10 @@ import { useEffect, useRef, useState } from "react";
 import { Icon } from "./Icon";
 import { useToast } from "./Toast";
 import { tapFx, bumpFx, doneFx } from "@/lib/haptics";
-import { uuid, saveSwing, SwingPhase, SwingMeasurement } from "@/lib/db";
-import { detectPhases } from "@/lib/swingPhases";
-import { measurePhases } from "@/lib/swingAngles";
-import { SWING_BASELINE, statusFor } from "@/lib/swingBaseline";
+import { uuid, saveSwing, SwingPhase } from "@/lib/db";
+import { detectPhases, smoothFrames } from "@/lib/swingPhases";
+import { measureSwing, type SwingAnalysis } from "@/lib/swingMetrics";
+import { METRICS, statusFor, formatMetric, type Handedness, type SwingView } from "@/lib/swingBaseline";
 import { localDate } from "@/lib/date";
 
 const RECORD_MS = 4000;
@@ -49,7 +49,7 @@ export function SwingCheck({ onBack }: { onBack: () => void }) {
   const [checked, setChecked] = useState(false);
   const [stage, setStage] = useState<Stage>("intro");
   const [progress, setProgress] = useState(0);
-  const [measurements, setMeasurements] = useState<Record<SwingPhase, SwingMeasurement> | null>(null);
+  const [analysis, setAnalysis] = useState<(SwingAnalysis & { view: SwingView }) | null>(null);
   const [autoDetect, setAutoDetect] = useState(true);
   // which outline to line up against; face-on is what the angles are built for
   const [view, setViewState] = useState<GuideView>("face");
@@ -61,11 +61,26 @@ export function SwingCheck({ onBack }: { onBack: () => void }) {
     setViewState(v);
     try { localStorage.setItem("swingView", v); } catch { /* ignore */ }
   };
+  // lead side for the measurements: the left arm and shoulder for a right-hander
+  const [hand, setHandState] = useState<Handedness>("right");
+  useEffect(() => {
+    try { if (localStorage.getItem("swingHand") === "left") setHandState("left"); } catch { /* ignore */ }
+  }, []);
+  const setHand = (h: Handedness) => {
+    tapFx();
+    setHandState(h);
+    try { localStorage.setItem("swingHand", h); } catch { /* ignore */ }
+  };
   const [armState, setArmState] = useState<ArmState>(null); // mirrors armStateRef, for display only
   const [countdown, setCountdown] = useState<number | null>(null); // manual-button only
   const [recordKey, setRecordKey] = useState(0); // bumped each recording start, so the progress ring replays
   const [secondsLeft, setSecondsLeft] = useState(0);
   const toast = useToast();
+  // read at record time: auto-detect calls record() from a loop set up when
+  // the camera opened, so state captured there could be stale
+  const viewRef = useRef(view);
+  const handRef = useRef(hand);
+  useEffect(() => { viewRef.current = view; handRef.current = hand; }, [view, hand]);
 
   const videoRef = useRef<HTMLVideoElement>(null);
   const streamRef = useRef<MediaStream | null>(null);
@@ -223,7 +238,9 @@ export function SwingCheck({ onBack }: { onBack: () => void }) {
       // that capability (confirmed in testing); `ideal` degrades gracefully
       // to whatever camera is available instead of failing outright.
       const stream = await navigator.mediaDevices.getUserMedia({
-        video: { facingMode: { ideal: "environment" } },
+        // 60fps where the camera offers it: the downswing lasts about a
+        // quarter of a second, so 30fps gives only seven or eight frames of it
+        video: { facingMode: { ideal: "environment" }, frameRate: { ideal: 60 } },
         audio: false,
       });
       // left the screen while the permission prompt / camera was opening —
@@ -255,14 +272,14 @@ export function SwingCheck({ onBack }: { onBack: () => void }) {
     return openCamera();
   };
 
-  const process = async (blob: Blob) => {
+  const process = async (blob: Blob, view: SwingView, hand: Handedness) => {
     setStage("processing");
     setProgress(0);
     try {
       // TensorFlow and the pose model are ~1.7 MB of script: fetch them only
       // when a clip is actually being analysed, not with the app shell
       const { analyzeSwingVideo, frameThumbnail } = await import("@/lib/swingPose");
-      const frames = await analyzeSwingVideo(blob, setProgress);
+      const frames = smoothFrames(await analyzeSwingVideo(blob, setProgress));
       const phases = detectPhases(frames);
       if (!phases) {
         await retryCapture("Couldn't follow the swing clearly enough in that clip — try again with your full body in frame");
@@ -274,18 +291,22 @@ export function SwingCheck({ onBack }: { onBack: () => void }) {
         impact: await frameThumbnail(blob, frames[phases.impact].t / 1000),
         finish: await frameThumbnail(blob, frames[phases.finish].t / 1000),
       };
-      const result = measurePhases(frames, phases, thumbnails);
+      const result = measureSwing(frames, phases, view, hand, thumbnails);
       if (!result) {
         await retryCapture("Couldn't get a clear enough read on your position — try again with better lighting or a closer frame");
         return;
       }
       doneFx();
-      setMeasurements(result);
+      setAnalysis({ ...result, view });
       setStage("results");
       // results are already on screen — a failed save shouldn't bounce the
       // golfer back to the camera, just tell them it wasn't kept
-      saveSwing({ id: uuid(), date: today(), measurements: result, createdAt: Date.now() })
-        .catch(() => toast.show("Couldn't save this swing to your history"));
+      saveSwing({
+        id: uuid(), date: today(), measurements: result.measurements, createdAt: Date.now(),
+        v: 2, view, hand, metrics: result.metrics,
+        ...(result.backswingMs != null ? { backswingMs: result.backswingMs } : {}),
+        ...(result.downswingMs != null ? { downswingMs: result.downswingMs } : {}),
+      }).catch(() => toast.show("Couldn't save this swing to your history"));
     } catch {
       await retryCapture("Something went wrong analyzing that clip — try again");
     }
@@ -297,13 +318,15 @@ export function SwingCheck({ onBack }: { onBack: () => void }) {
     bumpFx(); // a stronger tap than the countdown ticks — this is the real thing starting
     setRecordKey((k) => k + 1); // replays the progress-ring CSS animation even on back-to-back recordings
     chunksRef.current = [];
-    const recorder = new MediaRecorder(stream, { mimeType: pickMimeType() });
+    // a generous bitrate keeps the fast-moving arms sharp enough to track
+    const recorder = new MediaRecorder(stream, { mimeType: pickMimeType(), videoBitsPerSecond: 8_000_000 });
+    const clipView = viewRef.current, clipHand = handRef.current;
     recorder.ondataavailable = (e) => { if (e.data.size) chunksRef.current.push(e.data); };
     recorder.onstop = () => {
       recorderRef.current = null;
       stopCamera();
       const blob = new Blob(chunksRef.current, { type: recorder.mimeType });
-      process(blob);
+      process(blob, clipView, clipHand);
     };
     recorderRef.current = recorder;
     recorder.start();
@@ -313,7 +336,7 @@ export function SwingCheck({ onBack }: { onBack: () => void }) {
 
   const restart = () => {
     tapFx();
-    setMeasurements(null);
+    setAnalysis(null);
     setStage("intro");
   };
 
@@ -349,6 +372,13 @@ export function SwingCheck({ onBack }: { onBack: () => void }) {
                 Processed entirely on this device — the video never leaves your phone, and
                 isn&apos;t saved. Only the measured numbers are kept.
               </span>
+            </div>
+            <div className="swingcheck-setup">
+              <div className="rgrp-lbl">You swing</div>
+              <div className="seg swingcheck-views" role="group" aria-label="Handedness">
+                <button aria-pressed={hand === "right"} onClick={() => setHand("right")}>Right-handed</button>
+                <button aria-pressed={hand === "left"} onClick={() => setHand("left")}>Left-handed</button>
+              </div>
             </div>
             <div className="swingcheck-setup">
               <div className="rgrp-lbl">Before you record</div>
@@ -430,51 +460,52 @@ export function SwingCheck({ onBack }: { onBack: () => void }) {
           </div>
         )}
 
-        {stage === "results" && measurements && (
+        {stage === "results" && analysis && (
           <div className="swingcheck-results">
-            <div className="fault-note">
-              <span className="icon-tile sm dim"><Icon name="info" size={15} /></span>
-              <span>
-                The shaded range is a rough compass, not a target — synthesized from
-                published amateur-golfer figures (not your own footage), and measured here
-                from one phone camera angle rather than the 3D motion-capture those figures
-                came from. Treat it as a direction, not a verdict.
-              </span>
-            </div>
-            {view === "dtl" && (
-              <div className="fault-note">
-                <span className="icon-tile sm dim"><Icon name="info" size={15} /></span>
-                <span>
-                  Filmed down the line. From the side your shoulders and hips overlap in the
-                  frame, so turn and tilt read rougher than face-on. Use it to compare swings
-                  filmed the same way.
-                </span>
-              </div>
-            )}
             <div className="swingcheck-grid">
-              {PHASE_ORDER.map((phase) => {
-                const m = measurements[phase];
-                const base = SWING_BASELINE[phase];
-                const rows: { label: string; value: number; status: ReturnType<typeof statusFor> }[] = [
-                  { label: "Spine tilt", value: m.spineTiltDeg, status: statusFor(m.spineTiltDeg, base.spineTiltDeg) },
-                  { label: "Shoulder turn", value: m.shoulderTurnDeg, status: statusFor(m.shoulderTurnDeg, base.shoulderTurnDeg) },
-                  { label: "Hip turn", value: m.hipTurnDeg, status: statusFor(m.hipTurnDeg, base.hipTurnDeg) },
-                ];
+              {PHASE_ORDER.map((phase) => (
+                <div className="swingcheck-phase" key={phase}>
+                  {/* eslint-disable-next-line @next/next/no-img-element */}
+                  <img src={analysis.measurements[phase].thumbnailDataUrl} alt={`${PHASE_LABEL[phase]} position`} className="swingcheck-thumb" />
+                  <div className="swingcheck-phase-lbl">{PHASE_LABEL[phase]}</div>
+                </div>
+              ))}
+            </div>
+
+            <div className="swingcheck-metrics">
+              <div className="rgrp-lbl">
+                {analysis.view === "face" ? "Measured face-on" : "Measured down the line"}
+              </div>
+              {METRICS.filter((d) => d.views.includes(analysis.view)).map((def) => {
+                const v = analysis.metrics[def.key];
+                const status = v == null ? null : statusFor(v, def.range);
+                const note = status === "high" ? def.high : status === "low" ? def.low : "";
                 return (
-                  <div className="swingcheck-phase" key={phase}>
-                    {/* eslint-disable-next-line @next/next/no-img-element */}
-                    <img src={m.thumbnailDataUrl} alt={`${PHASE_LABEL[phase]} position`} className="swingcheck-thumb" />
-                    <div className="swingcheck-phase-lbl">{PHASE_LABEL[phase]}</div>
-                    <div className="swingcheck-phase-vals">
-                      {rows.map((r) => (
-                        <span key={r.label} className={"swingcheck-val " + r.status}>
-                          {r.label} {r.value}°
-                        </span>
-                      ))}
+                  <div className={"swingcheck-metric" + (status && status !== "in" ? " off" : "")} key={def.key}>
+                    <div className="swingcheck-metric-top">
+                      <span className="swingcheck-metric-lbl">{def.label}</span>
+                      <span className="swingcheck-metric-val num">{v == null ? "–" : formatMetric(def, v)}</span>
+                    </div>
+                    <div className="swingcheck-metric-sub">
+                      {v == null
+                        ? "Couldn't see this clearly in the clip"
+                        : `${note || def.about} Typical: ${formatMetric(def, def.range.min)} to ${formatMetric(def, def.range.max)}.`}
+                      {def.key === "tempo" && analysis.backswingMs != null && analysis.downswingMs != null && (
+                        <> Backswing {(analysis.backswingMs / 1000).toFixed(2)}s, downswing {(analysis.downswingMs / 1000).toFixed(2)}s.</>
+                      )}
                     </div>
                   </div>
                 );
               })}
+            </div>
+
+            <div className="fault-note">
+              <span className="icon-tile sm dim"><Icon name="info" size={15} /></span>
+              <span>
+                Estimated in 3D from one phone camera, and the typical ranges come from published
+                figures, not your footage. Treat an out-of-range number as worth a look, not a
+                verdict, and compare swings filmed from the same angle.
+              </span>
             </div>
             <button className="cta" onClick={restart}>
               <Icon name="videocam" size={22} fill />Record another

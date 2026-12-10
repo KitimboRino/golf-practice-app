@@ -183,9 +183,12 @@ export function Trends({
   // sorts allSwings() by createdAt). The one checkpoint most worth tracking
   // over time; the other three phases/measurements stay on the swing-check
   // results screen itself rather than cluttering Trends with 12 tiny charts.
-  const shoulderTurnTop = swings.map((s) => s.measurements.top.shoulderTurnDeg);
-  const hipTurnTop = swings.map((s) => s.measurements.top.hipTurnDeg);
-  const swingLogged = swings.length > 0;
+  // Only swings measured in 3D (v2): older ones recorded a 2D line's tilt
+  // under the same name, so mixing them in would show a jump that isn't real.
+  const swings3d = swings.filter((s) => s.v === 2 && s.metrics);
+  const shoulderTurnTop = swings3d.map((s) => s.metrics!.shoulderTurnTop).filter((v): v is number => v != null);
+  const hipTurnTop = swings3d.map((s) => s.metrics!.hipTurnTop).filter((v): v is number => v != null);
+  const swingLogged = shoulderTurnTop.length > 0 || hipTurnTop.length > 0;
 
   const weeks = ALL_WEEKS.filter((w) => history.some((s) => s.weekId === w.id));
   const histRows = wkFilter ? history.filter((s) => s.weekId === wkFilter) : history;
@@ -276,8 +279,8 @@ export function Trends({
         <ChartCard title="Putts made %" icon="adjust" data={putt} band="putting" />
         {swingLogged && (
           <>
-            <ChartCard title="Shoulder turn at top" icon="videocam" data={shoulderTurnTop} unit="°" max={100} axPrefix="" />
-            <ChartCard title="Hip turn at top" icon="videocam" data={hipTurnTop} unit="°" max={100} axPrefix="" />
+            {shoulderTurnTop.length > 0 && <ChartCard title="Shoulder turn at top" icon="videocam" data={shoulderTurnTop} unit="°" max={120} axPrefix="" />}
+            {hipTurnTop.length > 0 && <ChartCard title="Hip turn at top" icon="videocam" data={hipTurnTop} unit="°" max={100} axPrefix="" />}
           </>
         )}
 

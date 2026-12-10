@@ -1,59 +1,144 @@
-import type { SwingPhase } from "./db";
-
-// Stage 2's baseline — NOT derived from real swing footage (no reference
-// clips were sourced; see the plan doc). These are rough ranges synthesized
-// from published amateur-golfer figures across several instruction sources:
-// GOLFTEC's shoulder/hip-turn benchmarks, SwingTRU's shoulder-tilt data, the
-// Titleist Performance Institute's X-Factor figure, and Mottram & Pirozzolo
-// (1994) on hip/shoulder rotation. These sources disagree with each other by
-// a wide margin — e.g. published amateur shoulder turn at the top ranges
-// from the mid-70s to high-80s depending on the source and method — so
-// these are deliberately wide bands, not precise targets.
+// Reference ranges for the swing-check measurements (lib/swingMetrics.ts).
 //
-// More fundamentally: all of those figures come from 3D motion-capture or
-// force-plate labs. This app measures a 2D angle from a single phone camera
-// image, which is a genuinely different, cruder measurement — rotation
-// toward or away from the camera reads as less turn than it really is. Don't
-// expect close correspondence to a lab figure; this is a rough compass
-// heading, not a protractor.
-export type AngleRange = { min: number; max: number };
-export type PhaseBaseline = {
-  spineTiltDeg: AngleRange;
-  shoulderTurnDeg: AngleRange;
-  hipTurnDeg: AngleRange;
+// NOT derived from footage filmed with this app. They are wide bands drawn
+// from published figures for good amateur and tour swings: GOLFTEC's and
+// Sportsbox AI's published turn, sway and bend benchmarks, TPI's work on
+// early extension and posture, and the ~3:1 backswing-to-downswing timing
+// from Novosel's Tour Tempo. The sources disagree with each other, and they
+// mostly come from 3D motion capture, while this app estimates 3D from one
+// phone camera. So these are a compass heading, not a target: a value
+// outside the band is worth a look, not a verdict.
+
+export type SwingView = "face" | "dtl";
+export type Handedness = "right" | "left";
+
+export type MetricKey =
+  | "tempo"
+  | "shoulderTurnTop"
+  | "hipTurnTop"
+  | "hipTurnImpact"
+  | "leadArmTop"
+  | "sideBendImpact"
+  | "hipSwayTop"
+  | "headSwayImpact"
+  | "spineBendAddress"
+  | "spineBendChange"
+  | "earlyExtension"
+  | "headDropImpact";
+
+export type Range = { min: number; max: number };
+
+export type MetricDef = {
+  key: MetricKey;
+  label: string;
+  unit: "°" | "cm" | ":1";
+  views: SwingView[]; // the camera angles this can be measured from
+  range: Range;
+  // what a value above / below the band usually means, in plain words
+  high: string;
+  low: string;
+  about: string;
 };
 
-// shoulderTurnDeg/hipTurnDeg are relative to address (this app's own
-// definition — see lib/swingAngles.ts), so address itself is ~0 by
-// construction; the small range there is just measurement noise, not a
-// meaningful target.
-export const SWING_BASELINE: Record<SwingPhase, PhaseBaseline> = {
-  address: {
-    spineTiltDeg: { min: 28, max: 42 },
-    shoulderTurnDeg: { min: 0, max: 8 },
-    hipTurnDeg: { min: 0, max: 8 },
+export const METRICS: MetricDef[] = [
+  {
+    key: "tempo", label: "Tempo", unit: ":1", views: ["face", "dtl"],
+    range: { min: 2.5, max: 3.5 },
+    about: "Backswing time against downswing time. Good players sit near 3 to 1.",
+    high: "A long, slow backswing for the speed of the downswing.",
+    low: "A quick backswing for the speed of the downswing, often a rushed transition.",
   },
-  top: {
-    spineTiltDeg: { min: 25, max: 40 },
-    shoulderTurnDeg: { min: 65, max: 88 },
-    hipTurnDeg: { min: 20, max: 48 },
+  {
+    key: "shoulderTurnTop", label: "Shoulder turn at the top", unit: "°", views: ["face", "dtl"],
+    range: { min: 75, max: 105 },
+    about: "How far your shoulders have rotated from address.",
+    high: "More turn than most. Fine if you can control it.",
+    low: "A short shoulder turn, which usually costs distance.",
   },
-  impact: {
-    spineTiltDeg: { min: 20, max: 35 },
-    shoulderTurnDeg: { min: 10, max: 30 },
-    hipTurnDeg: { min: 20, max: 40 },
+  {
+    key: "hipTurnTop", label: "Hip turn at the top", unit: "°", views: ["face", "dtl"],
+    range: { min: 30, max: 55 },
+    about: "How far your hips have rotated from address.",
+    high: "The hips are turning a lot, which can loosen the coil.",
+    low: "Very little hip turn, which makes a full shoulder turn hard.",
   },
-  finish: {
-    spineTiltDeg: { min: 5, max: 20 },
-    shoulderTurnDeg: { min: 70, max: 100 },
-    hipTurnDeg: { min: 60, max: 90 },
+  {
+    key: "hipTurnImpact", label: "Hips open at impact", unit: "°", views: ["face", "dtl"],
+    range: { min: 25, max: 50 },
+    about: "How open your hips are to the target when you strike the ball.",
+    high: "Hips very open, which can leave the arms behind.",
+    low: "Hips square or closed at impact, often a sign of the arms leading the downswing.",
   },
-};
+  {
+    key: "leadArmTop", label: "Lead arm at the top", unit: "°", views: ["face", "dtl"],
+    range: { min: 155, max: 180 },
+    about: "The bend at your lead elbow. 180° is dead straight.",
+    high: "",
+    low: "A bent lead arm at the top, which shortens the swing arc.",
+  },
+  {
+    key: "sideBendImpact", label: "Side bend at impact", unit: "°", views: ["face"],
+    range: { min: 15, max: 35 },
+    about: "Your spine leaning away from the target at impact.",
+    high: "A lot of lean away from the target, which can cause fat and thin shots.",
+    low: "Upright or leaning toward the target at impact, often with a steep strike.",
+  },
+  {
+    key: "hipSwayTop", label: "Hip sway at the top", unit: "cm", views: ["face"],
+    range: { min: -4, max: 6 },
+    about: "How far your hips slide away from the target in the backswing.",
+    high: "The hips slide away from the target instead of turning.",
+    low: "The hips drift toward the target in the backswing, a reverse pivot.",
+  },
+  {
+    key: "headSwayImpact", label: "Head movement at impact", unit: "cm", views: ["face"],
+    range: { min: -12, max: 3 },
+    about: "Where your head is at impact compared to address. Negative is away from the target.",
+    high: "The head has moved toward the target, getting ahead of the ball.",
+    low: "The head has moved well back, hanging on the trail side.",
+  },
+  {
+    key: "spineBendAddress", label: "Posture at address", unit: "°", views: ["dtl"],
+    range: { min: 30, max: 48 },
+    about: "How far you bend forward from the hips at address.",
+    high: "Bent over a lot at address.",
+    low: "Standing tall at address, which makes it hard to turn on plane.",
+  },
+  {
+    key: "spineBendChange", label: "Posture kept at impact", unit: "°", views: ["dtl"],
+    range: { min: -10, max: 3 },
+    about: "Change in your forward bend from address to impact. Negative means standing up.",
+    high: "Bending further over through impact.",
+    low: "Standing up through impact, a loss of posture.",
+  },
+  {
+    key: "earlyExtension", label: "Hips toward the ball", unit: "cm", views: ["dtl"],
+    range: { min: -10, max: 3 },
+    about: "How far your hips move toward the ball by impact. Negative is away.",
+    high: "Early extension: the hips thrust toward the ball and crowd the arms.",
+    low: "",
+  },
+  {
+    key: "headDropImpact", label: "Head height at impact", unit: "cm", views: ["face", "dtl"],
+    range: { min: -3, max: 8 },
+    about: "How far your head has dropped by impact. Negative means it rose.",
+    high: "The head dips a lot in the downswing.",
+    low: "The head rises through impact, often with a thin strike.",
+  },
+];
+
+export const METRIC_BY_KEY = Object.fromEntries(METRICS.map((m) => [m.key, m])) as Record<MetricKey, MetricDef>;
 
 export type RangeStatus = "low" | "in" | "high";
 
-export function statusFor(value: number, range: AngleRange): RangeStatus {
+export function statusFor(value: number, range: Range): RangeStatus {
   if (value < range.min) return "low";
   if (value > range.max) return "high";
   return "in";
+}
+
+export function formatMetric(def: MetricDef, v: number): string {
+  if (def.unit === ":1") return `${v.toFixed(1)} : 1`;
+  const sign = def.unit === "cm" && v > 0 ? "+" : "";
+  return `${sign}${Math.round(v)}${def.unit === "°" ? "°" : " cm"}`;
 }

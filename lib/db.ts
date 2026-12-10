@@ -1,5 +1,6 @@
 import Dexie, { Table } from "dexie";
 import { localDate } from "./date";
+import { METRICS, type Handedness, type MetricKey, type SwingView } from "./swingBaseline";
 
 // Per-ball outcome keys, in tap order, for the shot strip. Counts are derived from these.
 export type Strips = {
@@ -104,6 +105,15 @@ export type SavedSwing = {
   id: string;
   date: string; // yyyy-mm-dd
   measurements: Record<SwingPhase, SwingMeasurement>;
+  // v2 (BlazePose, lib/swingMetrics.ts) adds these. Older swings have none of
+  // them: their turn numbers were a 2D line's tilt, not a rotation, so they're
+  // kept for the record but left out of comparisons with v2 swings.
+  v?: 2;
+  view?: SwingView;
+  hand?: Handedness;
+  metrics?: Partial<Record<MetricKey, number>>;
+  backswingMs?: number;
+  downswingMs?: number;
   createdAt: number;
   updatedAt: number;
   deleted?: boolean;
@@ -534,7 +544,25 @@ export async function importBackup(text: string): Promise<ImportResult> {
       out[phase] = { spineTiltDeg: spine, shoulderTurnDeg: shoulder, hipTurnDeg: hip, thumbnailDataUrl: thumb };
     }
     if (!ok) { skipped++; continue; }
+    const v2: Partial<SavedSwing> = {};
+    if (r.v === 2) {
+      v2.v = 2;
+      if (r.view === "face" || r.view === "dtl") v2.view = r.view;
+      if (r.hand === "right" || r.hand === "left") v2.hand = r.hand;
+      if (r.metrics && typeof r.metrics === "object") {
+        const metrics: Partial<Record<MetricKey, number>> = {};
+        for (const def of METRICS) {
+          const val = deg(r.metrics[def.key]);
+          if (val != null) metrics[def.key] = val;
+        }
+        v2.metrics = metrics;
+      }
+      const ms = (x: unknown) => (typeof x === "number" && x > 0 && x < 10_000 ? Math.round(x) : undefined);
+      if (ms(r.backswingMs)) v2.backswingMs = ms(r.backswingMs);
+      if (ms(r.downswingMs)) v2.downswingMs = ms(r.downswingMs);
+    }
     swingRecs.push({
+      ...v2,
       id: r.id,
       date: isDate(r.date) ? r.date : today,
       measurements: out,

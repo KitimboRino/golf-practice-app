@@ -3,7 +3,7 @@
 import { useState } from "react";
 import { CATALOG, Area, Fault, detectFaults } from "@/lib/faults";
 import { SavedSession, SavedSwing } from "@/lib/db";
-import { SWING_BASELINE, statusFor } from "@/lib/swingBaseline";
+import { METRIC_BY_KEY, statusFor, formatMetric, type MetricKey } from "@/lib/swingBaseline";
 import { Icon } from "./Icon";
 import { faultVideo } from "@/lib/drillVideos";
 import { WatchButton } from "./VideoSheet";
@@ -100,19 +100,18 @@ function contextFor(fault: Fault, latest: SavedSession): string | null {
 // diagnosis.
 function swingEvidenceFor(fault: Fault, swings: SavedSwing[]): string | null {
   if (fault.id !== "slice" && fault.id !== "hook") return null;
-  const latest = swings[swings.length - 1];
-  if (!latest) return null;
-  const top = latest.measurements.top;
-  const base = SWING_BASELINE.top;
-  const shoulderStatus = statusFor(top.shoulderTurnDeg, base.shoulderTurnDeg);
-  const hipStatus = statusFor(top.hipTurnDeg, base.hipTurnDeg);
-  if (shoulderStatus !== "in") {
-    return `Your last swing check also showed shoulder turn at the top ` +
-      `${shoulderStatus === "low" ? "below" : "above"} the typical range (${top.shoulderTurnDeg}°) — worth a look`;
-  }
-  if (hipStatus !== "in") {
-    return `Your last swing check also showed hip turn at the top ` +
-      `${hipStatus === "low" ? "below" : "above"} the typical range (${top.hipTurnDeg}°) — worth a look`;
+  // only swings measured the current way; older turn numbers meant something else
+  const latest = [...swings].reverse().find((s) => s.v === 2);
+  if (!latest?.metrics) return null;
+  const keys: MetricKey[] = ["shoulderTurnTop", "hipTurnTop", "hipTurnImpact", "earlyExtension"];
+  for (const key of keys) {
+    const v = latest.metrics[key];
+    if (v == null) continue;
+    const def = METRIC_BY_KEY[key];
+    const status = statusFor(v, def.range);
+    if (status === "in") continue;
+    return `Your last swing check also showed ${def.label.toLowerCase()} ` +
+      `${status === "low" ? "below" : "above"} the typical range (${formatMetric(def, v)}) — worth a look`;
   }
   return null;
 }

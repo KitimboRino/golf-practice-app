@@ -11,7 +11,7 @@
  *
  * Bump VERSION to force a clean cache wipe on the next deploy.
  */
-const VERSION = "rc-v6";
+const VERSION = "rc-v7"; // v7: swing model swapped MoveNet -> BlazePose
 const NAV_CACHE = VERSION + "-nav";
 const ASSET_CACHE = VERSION + "-assets";
 const KEEP = [NAV_CACHE, ASSET_CACHE];
@@ -31,13 +31,16 @@ const PHOTOS = [
   "/iron-balls.webp",
 ];
 
-// Self-hosted MoveNet SinglePose Lightning (components/SwingCheck.tsx /
-// lib/swingPose.ts) — precached so swing check still works with no
-// connection after the first load, same reasoning as the photos above.
+// Self-hosted BlazePose full (components/SwingCheck.tsx / lib/swingPose.ts),
+// about 12 MB — precached so swing check still works with no connection after
+// the first load, same reasoning as the photos above.
 const SWING_MODEL = [
-  "/models/movenet-lightning/model.json",
-  "/models/movenet-lightning/group1-shard1of2.bin",
-  "/models/movenet-lightning/group1-shard2of2.bin",
+  "/models/blazepose-detector/model.json",
+  "/models/blazepose-detector/group1-shard1of2.bin",
+  "/models/blazepose-detector/group1-shard2of2.bin",
+  "/models/blazepose-landmark-full/model.json",
+  "/models/blazepose-landmark-full/group1-shard1of2.bin",
+  "/models/blazepose-landmark-full/group1-shard2of2.bin",
 ];
 
 self.addEventListener("install", (event) => {
