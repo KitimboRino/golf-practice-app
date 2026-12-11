@@ -4,6 +4,7 @@ import { useState } from "react";
 import { GameAttempt } from "@/lib/db";
 import { GAMES, Game, gameById, GAME_AREA, gamePB, isPersonalBest, passed } from "@/lib/games";
 import { Icon } from "./Icon";
+import { SoloRound } from "./SoloRound";
 import { GlareToggle } from "./GlareToggle";
 import { Burst } from "./Burst";
 import { AreaIcon } from "./AreaIcon";
@@ -125,14 +126,29 @@ function GameDetail({
     setFlash(null);
   };
 
-  const save = () => {
-    if (score === null) return;
-    const newPB = isPersonalBest(score, attempts);
-    onSave(game.id, score);
+  const commit = (n: number) => {
+    const newPB = isPersonalBest(n, attempts);
+    onSave(game.id, n);
     if (newPB) doneFx(); else tapFx();
-    setFlash({ kind: newPB ? "pb" : "saved", score });
+    setFlash({ kind: newPB ? "pb" : "saved", score: n });
     setScore(null);
   };
+  const save = () => { if (score !== null) commit(score); };
+
+  const flashEl = flash && (
+    <div className={"game-flash" + (flash.kind === "pb" ? " pb" : "")}>
+      {flash.kind === "pb" && <Burst />}
+      <Icon name={flash.kind === "pb" ? "emoji_events" : "check_circle"} size={18} fill={flash.kind === "pb"} />
+      {flash.kind === "pb"
+        ? `New personal best: ${flash.score}`
+        : `Saved: ${flash.score}${pb.best != null ? ` · best ${pb.best}` : ""}`}
+      {game.target != null && (
+        <span className={"game-verdict " + (passed(game, flash.score) ? "pass" : "fail")}>
+          {passed(game, flash.score) ? "Passed" : `${game.target} to pass`}
+        </span>
+      )}
+    </div>
+  );
 
   return (
     <>
@@ -163,6 +179,12 @@ function GameDetail({
           )}
         </div>
 
+        {game.play === "round" ? (
+          <>
+            {flashEl && <div className={"game-entry" + (flash?.kind === "pb" ? " pb" : "")}>{flashEl}</div>}
+            <SoloRound best={pb.best} onFinish={commit} />
+          </>
+        ) : (
         <div className={"game-entry" + (flash?.kind === "pb" ? " pb" : "")}>
           <div className="game-entry-lbl">{game.scoring}</div>
           {big ? (
@@ -190,25 +212,13 @@ function GameDetail({
           </div>
           )}
 
-          {flash && (
-            <div className={"game-flash" + (flash.kind === "pb" ? " pb" : "")}>
-              {flash.kind === "pb" && <Burst />}
-              <Icon name={flash.kind === "pb" ? "emoji_events" : "check_circle"} size={18} fill={flash.kind === "pb"} />
-              {flash.kind === "pb"
-                ? `New personal best: ${flash.score}`
-                : `Saved: ${flash.score}${pb.best != null ? ` · best ${pb.best}` : ""}`}
-              {game.target != null && (
-                <span className={"game-verdict " + (passed(game, flash.score) ? "pass" : "fail")}>
-                  {passed(game, flash.score) ? "Passed" : `${game.target} to pass`}
-                </span>
-              )}
-            </div>
-          )}
+          {flashEl}
 
           <button className="cta" onClick={save} disabled={score === null}>
             <Icon name="save" size={20} />Save this run
           </button>
         </div>
+        )}
 
         <div className="game-pbline">
           {pb.best === null ? (

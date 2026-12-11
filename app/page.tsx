@@ -55,6 +55,8 @@ const PlanReport = dynamic(() => SCREENS.report().then((m) => m.PlanReport));
 import { LiveRound, leakReport } from "@/lib/round";
 import { savedBand } from "@/lib/benchmarks";
 import { bandForIndex, type CourseRatings } from "@/lib/handicap";
+import { QUIZ_KEY, quizLeads, quizReport, sanitizeQuiz, type QuizAnswers } from "@/lib/shotQuiz";
+import { WeekCard } from "@/components/WeekCard";
 import { practiceSplit, splitTargets, type PracticeSplit } from "@/lib/practiceSplit";
 import { courseMarks, courseResult, COURSE_SHOTS, PRESSURE_BALLS, type CourseMark, type ShapeStep } from "@/lib/sessionShape";
 import { ShapeStrip, PressureBlock, CourseBlock, pressureOf, type PressureLive, type StepState } from "@/components/SessionShape";
@@ -464,9 +466,16 @@ export default function Page() {
   // handicap index and the course ratings the golfer has typed in
   const [handicapIndex, setHandicapIndexState] = useState<number | null>(null);
   const [courseRatings, setCourseRatingsState] = useState<CourseRatings>({});
+  // answers to the "where you lose shots" quiz, used until rounds are logged
+  const [quiz, setQuizState] = useState<QuizAnswers | null>(null);
+  const saveQuiz = async (a: QuizAnswers) => {
+    setQuizState(a);
+    await setMeta(QUIZ_KEY, a);
+  };
   const loadHandicap = useCallback(async () => {
     setHandicapIndexState((await getMeta<number>("handicapIndex")) ?? null);
     setCourseRatingsState((await getMeta<CourseRatings>("courseRatings")) ?? {});
+    setQuizState(sanitizeQuiz(await getMeta(QUIZ_KEY)));
   }, []);
   useEffect(() => { loadHandicap().catch(() => {}); }, [loadHandicap]);
   const saveHandicapIndex = async (v: number | null) => {
@@ -479,9 +488,12 @@ export default function Page() {
   };
   // practice split from the rounds, against the same band the leak screen uses:
   // the golfer's pick, else their handicap index, else their scoring
-  const leakBase = rounds.length ? leakReport(rounds) : null;
+  // (or from the quiz answers, until QUIZ_UNTIL rounds are in)
+  const fromQuiz = quizLeads(rounds.length, quiz);
+  const leakBase = fromQuiz ? quizReport(quiz) : rounds.length ? leakReport(rounds) : null;
+  const splitBand = savedBand() ?? bandForIndex(handicapIndex) ?? leakBase?.scoringBand ?? "ten";
   const split = leakBase
-    ? practiceSplit(leakReport(rounds, savedBand() ?? bandForIndex(handicapIndex) ?? leakBase.scoringBand ?? "ten"))
+    ? practiceSplit(fromQuiz ? quizReport(quiz, splitBand) : leakReport(rounds, splitBand))
     : null;
   const [swings, setSwings] = useState<SavedSwing[]>([]);
   const [round, setRound] = useState<LiveRound | null>(null);
@@ -1151,6 +1163,8 @@ export default function Page() {
             onHandicapIndex={saveHandicapIndex}
             courseRatings={courseRatings}
             onCourseRatings={saveCourseRatings}
+            quiz={quiz}
+            onQuiz={saveQuiz}
           />
         )}
         {tab === "more" && (
@@ -1634,6 +1648,8 @@ function Home({
           </div>
         )}
       </section>
+
+      {!firstRun && <WeekCard sessions={history} rounds={rounds} />}
 
       {card && (
         <div className={"home-card" + (card.tone ? ` ${card.tone}` : "")}>

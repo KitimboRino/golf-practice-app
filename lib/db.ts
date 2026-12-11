@@ -1,5 +1,7 @@
 import Dexie, { Table } from "dexie";
 import { sanitizeMatrix } from "./wedges";
+import { sanitizeTemplate, sanitizeGymLog } from "./week";
+import { sanitizeQuiz } from "./shotQuiz";
 import { localDate } from "./date";
 import { METRICS, type Handedness, type MetricKey, type SeqPart, type SwingView } from "./swingBaseline";
 
@@ -407,7 +409,7 @@ export function uuid() {
 // steps, once-a-day flags) is deliberately left out.
 const BACKUP_META_KEYS = [
   "name", "plannedMiss", "planLevel", "cursor", "goal", "drillOverrides", "onboardedAt",
-  "handicapIndex", "courseRatings", "wedgeMatrix",
+  "handicapIndex", "courseRatings", "wedgeMatrix", "weekTemplate", "gymLog", "shotQuiz",
 ] as const;
 type BackupMetaKey = (typeof BACKUP_META_KEYS)[number];
 
@@ -721,6 +723,12 @@ export async function importBackup(text: string): Promise<ImportResult> {
     }
     const wm = sanitizeMatrix(st.wedgeMatrix);
     if (wm) settings.push(["wedgeMatrix", wm]);
+    const wt = sanitizeTemplate(st.weekTemplate);
+    if (wt) settings.push(["weekTemplate", wt]);
+    const gl = sanitizeGymLog(st.gymLog);
+    if (gl) settings.push(["gymLog", gl]);
+    const sq = sanitizeQuiz(st.shotQuiz);
+    if (sq) settings.push(["shotQuiz", sq]);
   }
 
   if (!recs.length && !roundRecs.length && !gameRecs.length && !swingRecs.length && !settings.length) {

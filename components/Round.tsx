@@ -19,6 +19,8 @@ import { shareCard } from "@/lib/shareCard";
 import { useConfirm } from "./Confirm";
 import { useToast } from "./Toast";
 import { tapFx, bumpFx } from "@/lib/haptics";
+import { ShotQuiz } from "./ShotQuiz";
+import { QUIZ_UNTIL, quizDone, quizLeads, quizReport, type QuizAnswers } from "@/lib/shotQuiz";
 import { Icon } from "./Icon";
 import { AreaIcon } from "./AreaIcon";
 import { GlareToggle } from "./GlareToggle";
@@ -53,8 +55,10 @@ const toParLabel = (n: number) => (n === 0 ? "E" : n > 0 ? `+${n}` : `−${Math.
 
 export function Round({
   liveRound, onChange, onStart, onFinish, onDiscard, rounds, history, onViewRound, onDeleteRound, onPractice, initialDiag = false,
-  handicapIndex, onHandicapIndex, courseRatings, onCourseRatings,
+  handicapIndex, onHandicapIndex, courseRatings, onCourseRatings, quiz = null, onQuiz,
 }: {
+  quiz?: QuizAnswers | null;
+  onQuiz?: (a: QuizAnswers) => void;
   handicapIndex: number | null;
   onHandicapIndex: (v: number | null) => void;
   courseRatings: CourseRatings;
@@ -77,9 +81,9 @@ export function Round({
   if (liveRound) {
     return <RoundPlay round={liveRound} rounds={rounds} onChange={onChange} onFinish={onFinish} onDiscard={onDiscard} />;
   }
-  if (diag && rounds.length) {
+  if (diag) {
     return <RoundDiagnostic rounds={rounds} history={history} onBack={() => setDiag(false)} onPractice={onPractice}
-                            handicapIndex={handicapIndex} />;
+                            handicapIndex={handicapIndex} quiz={quiz} onQuiz={onQuiz} />;
   }
   return (
     <RoundSetup
@@ -88,6 +92,7 @@ export function Round({
       onViewRound={onViewRound}
       onDeleteRound={onDeleteRound}
       onDiagnostic={() => setDiag(true)}
+      quizDone={quizDone(quiz)}
       handicapIndex={handicapIndex}
       onHandicapIndex={onHandicapIndex}
       courseRatings={courseRatings}
@@ -141,7 +146,9 @@ function ScoringTrend({ trend, latest }: { trend: number[]; latest: RoundStats }
 
 function RoundSetup({
   onStart, rounds, onViewRound, onDeleteRound, onDiagnostic, handicapIndex, onHandicapIndex, courseRatings, onCourseRatings,
+  quizDone: hasQuiz = false,
 }: {
+  quizDone?: boolean;
   handicapIndex: number | null;
   onHandicapIndex: (v: number | null) => void;
   courseRatings: CourseRatings;
@@ -297,20 +304,23 @@ function RoundSetup({
           Start {holes}-hole round
         </button>
 
-        {rounds.length > 0 ? (
-          <button className="more-row" style={{ marginTop: 4 }} onClick={onDiagnostic}>
-            <span className="more-ic"><Icon name="troubleshoot" size={22} color="var(--green)" /></span>
-            <span className="more-txt">
-              <b>Where you&apos;re losing shots</b>
-              <span>
-                {rounds.length === 1
-                  ? "A rough read from your round"
-                  : `A rough read across ${rounds.length} rounds`}
-              </span>
+        <button className="more-row" style={{ marginTop: 4 }} onClick={onDiagnostic}>
+          <span className="more-ic"><Icon name="troubleshoot" size={22} color="var(--green)" /></span>
+          <span className="more-txt">
+            <b>Where you&apos;re losing shots</b>
+            <span>
+              {rounds.length < QUIZ_UNTIL && hasQuiz
+                ? "An estimate from your answers"
+                : rounds.length === 0
+                  ? "Six quick questions for a first read"
+                  : rounds.length === 1
+                    ? "A rough read from your round"
+                    : `A rough read across ${rounds.length} rounds`}
             </span>
-            <Icon name="chevron_right" size={20} color="var(--icon-muted)" />
-          </button>
-        ) : (
+          </span>
+          <Icon name="chevron_right" size={20} color="var(--icon-muted)" />
+        </button>
+        {rounds.length === 0 && (
           <div className="round-empty">
             {/* a blank card: nine holes waiting, the first one ready */}
             <div className="ghost-card" aria-hidden="true">
@@ -1315,7 +1325,7 @@ function LeakCard({
   const g = barGeom(cat);
   const isTop = rank === 0 && cat.status === "below";
   const tag =
-    cat.status === "below" ? (cat.costPerRound >= 1 ? `~${Math.round(cat.costPerRound)} shots/round` : "under a shot")
+    cat.status === "below" ? (cat.costPerRound >= 1 ? `~${Math.round(cat.costPerRound)} ${Math.round(cat.costPerRound) === 1 ? "shot" : "shots"}/round` : "under a shot")
     : cat.status === "around" ? "On the mark"
     : cat.status === "above" ? "Strength"
     : "Not enough data";
@@ -1378,8 +1388,10 @@ function LeakCard({
 }
 
 export function RoundDiagnostic({
-  rounds, history, onBack, onPractice, handicapIndex = null,
+  rounds, history, onBack, onPractice, handicapIndex = null, quiz = null, onQuiz,
 }: {
+  quiz?: QuizAnswers | null;
+  onQuiz?: (a: QuizAnswers) => void;
   handicapIndex?: number | null;
   rounds: SavedRound[];
   history: SavedSession[];
@@ -1395,13 +1407,41 @@ export function RoundDiagnostic({
     saveBand(b);
   };
   // the automatic band: from the handicap index when there is one, else scoring
+  const fromQuiz = quizLeads(rounds.length, quiz);
+  const [taking, setTaking] = useState(false);
   const indexBand = bandForIndex(handicapIndex);
-  const scoringBand = indexBand ?? leakReport(rounds)?.scoringBand ?? null;
-  const autoWhy = indexBand ? "your handicap" : "your scoring";
+  const scoringBand = indexBand ?? (fromQuiz ? quizReport(quiz).scoringBand : leakReport(rounds)?.scoringBand) ?? null;
+  const autoWhy = indexBand ? "your handicap" : fromQuiz ? "your answers" : "your scoring";
   const band: BandKey = picked ?? scoringBand ?? "ten";
-  const report = leakReport(rounds, band);
+  const report = fromQuiz ? quizReport(quiz, band) : leakReport(rounds, band);
   const approach = approachBreakdown(rounds);
   const noLeak = !!report && !report.categories.some((c) => c.status === "below");
+
+  if (taking || (!report && onQuiz)) {
+    return (
+      <>
+        <header className="hdr">
+          <div className="hdr-row" style={{ alignItems: "center" }}>
+            <button className="icon-btn" onClick={taking && report ? () => setTaking(false) : onBack} aria-label="Back">
+              <Icon name="arrow_back" size={22} />
+            </button>
+            <div style={{ flex: 1 }}>
+              <h1 className="hdr-title sm">Where you&apos;re losing shots</h1>
+              <div className="hdr-sub sm">Your typical round, in six answers</div>
+            </div>
+          </div>
+        </header>
+        <div className="screen">
+          <ShotQuiz initial={quiz} onCancel={taking && report ? () => setTaking(false) : onBack}
+                    onDone={(a) => { onQuiz?.(a); setTaking(false); }} />
+          <p className="hcp-fine">
+            A first read until rounds are logged. After {QUIZ_UNTIL} rounds, your real fairways, greens and
+            putts replace these answers.
+          </p>
+        </div>
+      </>
+    );
+  }
 
   return (
     <>
@@ -1414,7 +1454,9 @@ export function RoundDiagnostic({
             <h1 className="hdr-title sm">Where you&apos;re losing shots</h1>
             {report && (
               <div className="hdr-sub sm">
-                From your last {report.rounds} round{report.rounds === 1 ? "" : "s"} · {report.holes} holes
+                {report.estimate
+                  ? "Estimated from your answers"
+                  : `From your last ${report.rounds} round${report.rounds === 1 ? "" : "s"} · ${report.holes} holes`}
               </div>
             )}
           </div>
@@ -1426,6 +1468,17 @@ export function RoundDiagnostic({
           <p className="leak-read">Log a round first and this page will show you where the shots are going.</p>
         ) : (
           <>
+            {report.estimate && (
+              <div className="sq-est">
+                <Icon name="edit_note" size={18} />
+                <span>
+                  {rounds.length === 0
+                    ? `A first read from your answers. Log ${QUIZ_UNTIL} rounds and real numbers take over.`
+                    : `One round logged. One more and your real numbers take over from these answers.`}
+                </span>
+                <button onClick={() => { tapFx(); setTaking(true); }}>Redo</button>
+              </div>
+            )}
             <div className="leak-band">
               <div className="leak-band-h">
                 <span className="rgrp-lbl">Compare with</span>
@@ -1467,7 +1520,7 @@ export function RoundDiagnostic({
 
             <SplitCard split={practiceSplit(report)} />
 
-            <RoundPatterns rounds={rounds} history={history} onPractice={onPractice} />
+            {!report.estimate && <RoundPatterns rounds={rounds} history={history} onPractice={onPractice} />}
           </>
         )}
       </div>

@@ -4827,3 +4827,175 @@ button.home-menu-row:active { background: var(--inset); }
   background: color-mix(in oklch, var(--sand) 12%, var(--card)); color: var(--sand);
   font-size: 13px; font-weight: 800;
 }
+
+/* ============================================================
+   THIS WEEK — weekly template on the home screen
+   ============================================================ */
+.wk {
+  margin: 12px 16px 0; padding: 14px 16px 14px; border-radius: 18px;
+  background: var(--card); box-shadow: var(--card-shadow);
+  display: flex; flex-direction: column; gap: 12px;
+}
+.wk-h { display: flex; align-items: baseline; gap: 8px; }
+.wk-h b { font-size: 14px; font-weight: 800; color: var(--text); }
+.wk-name { flex: 1; font-size: 12.5px; font-weight: 700; color: var(--muted); }
+.wk-h b + .wk-link { margin-left: auto; }
+.wk-link { font-size: 12.5px; font-weight: 800; color: var(--green-label); padding: 4px 0; }
+.wk-parts { display: grid; grid-template-columns: repeat(auto-fit, minmax(0, 1fr)); gap: 8px; }
+.wk-part {
+  display: flex; flex-direction: column; gap: 7px; padding: 10px 10px 10px; border-radius: 14px;
+  background: var(--inset); min-width: 0;
+}
+.wk-part-h { display: flex; align-items: center; gap: 5px; font-size: 12px; font-weight: 800; color: var(--text-2); }
+.wk-part-h span { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.wk-part-n {
+  font-family: var(--font-display); font-stretch: var(--display-stretch);
+  font-size: 26px; line-height: 1; font-weight: 800; color: var(--text); letter-spacing: -0.02em;
+}
+.wk-part-n small { font-size: 15px; color: var(--muted); }
+.wk-part.met .wk-part-n, .wk-part.met .wk-part-h svg { color: var(--green); }
+.wk-pips { display: flex; gap: 4px; flex-wrap: wrap; }
+.wk-pips i { flex: 1; min-width: 8px; max-width: 26px; height: 6px; border-radius: 3px; background: color-mix(in oklch, var(--text) 13%, transparent); }
+.wk-pips i.in { background: var(--green); }
+.wk-pips i.extra { background: color-mix(in oklch, var(--green) 45%, transparent); }
+.wk-gym { display: flex; gap: 4px; margin-top: auto; }
+.wk-gym button {
+  display: inline-flex; align-items: center; gap: 2px; padding: 4px 8px; border-radius: 999px;
+  background: var(--card); font-size: 12px; font-weight: 800; color: var(--text);
+}
+.wk-line { margin: 0; font-size: 13px; line-height: 1.45; color: var(--text-2); }
+.wk.all .wk-line { color: var(--green); font-weight: 700; }
+
+.wk-set {
+  margin: 12px 16px 0; display: flex; align-items: center; gap: 12px; padding: 12px 14px; text-align: left;
+  border-radius: 18px; border: 1px dashed var(--edge); color: var(--text-2);
+}
+.wk-set span { flex: 1; display: flex; flex-direction: column; gap: 1px; }
+.wk-set b { font-size: 14px; font-weight: 800; color: var(--text); }
+.wk-set small { font-size: 12.5px; }
+
+.wk-tpls { display: grid; grid-template-columns: 1fr 1fr; gap: 8px; }
+.wk-tpl {
+  display: flex; flex-direction: column; gap: 2px; padding: 10px 12px; border-radius: 14px; text-align: left;
+  background: var(--inset); border: 1px solid transparent; color: var(--text);
+}
+.wk-tpl b { font-size: 14px; font-weight: 800; }
+.wk-tpl .num { font-size: 12px; font-weight: 800; color: var(--muted); }
+.wk-tpl small { font-size: 12px; line-height: 1.35; color: var(--text-2); }
+.wk-tpl.on { background: var(--ink); color: var(--on-ink); }
+.wk-tpl.on .num, .wk-tpl.on small { color: var(--on-ink); opacity: 0.78; }
+.wk-steps { display: flex; flex-direction: column; gap: 2px; }
+.wk-step { display: flex; align-items: center; justify-content: space-between; min-height: 48px; }
+.wk-step > span { font-size: 14px; font-weight: 700; color: var(--text); }
+.wk-step > div { display: flex; align-items: center; gap: 6px; }
+.wk-step button {
+  width: 40px; height: 40px; border-radius: 12px; background: var(--inset);
+  display: flex; align-items: center; justify-content: center; color: var(--text);
+}
+.wk-step b {
+  min-width: 28px; text-align: center; font-family: var(--font-display); font-stretch: var(--display-stretch);
+  font-size: 22px; font-weight: 800; color: var(--text);
+}
+.wk-edit-go { display: flex; flex-direction: column; align-items: center; gap: 6px; }
+.wk-edit-go .cta { width: 100%; }
+
+/* ============================================================
+   SOLO NINE — practice-ground pressure round
+   ============================================================ */
+.solo { display: flex; flex-direction: column; gap: 14px; }
+.solo-card { display: grid; grid-template-columns: repeat(9, minmax(0, 1fr)); gap: 4px; }
+.solo-hole {
+  display: flex; flex-direction: column; align-items: center; gap: 3px; padding: 7px 0 8px; border-radius: 10px;
+  background: var(--card); color: var(--text); border: 1px solid transparent; min-width: 0;
+}
+.solo-n { font-size: 10.5px; font-weight: 800; color: var(--muted); }
+.solo-shot { font-size: 9.5px; font-weight: 800; color: var(--text-2); max-width: 100%; overflow: hidden; text-overflow: clip; }
+.solo-hole b {
+  font-family: var(--font-display); font-stretch: var(--display-stretch); font-size: 17px; line-height: 1; font-weight: 800;
+}
+.solo-hole b.pts-3 { color: var(--green); }
+.solo-hole b.pts-1 { color: var(--sand); }
+.solo-hole b.pts-0 { color: var(--clay); }
+.solo-hole.on { border-color: var(--ink); box-shadow: 0 0 0 1px var(--ink); }
+.solo-hole.on .solo-n { color: var(--text); }
+
+.solo-tally { display: grid; grid-template-columns: 1fr 1fr 1.2fr; gap: 8px; }
+.solo-tally > div {
+  display: flex; flex-direction: column; gap: 4px; padding: 10px 12px; border-radius: 14px; background: var(--card);
+}
+.solo-tally > div.main { background: var(--ink); color: var(--on-ink); }
+.solo-tally span { font-size: 11.5px; font-weight: 700; opacity: 0.75; }
+.solo-tally b {
+  font-family: var(--font-display); font-stretch: var(--display-stretch);
+  font-size: 26px; line-height: 1; font-weight: 800;
+}
+.solo-press { margin: -4px 0 0; display: flex; align-items: flex-start; gap: 6px; font-size: 13px; line-height: 1.45; font-weight: 700; color: var(--text-2); }
+.solo-press svg { flex: none; margin-top: 2px; color: var(--sand); }
+
+.solo-play { display: flex; flex-direction: column; gap: 12px; padding: 16px; border-radius: 22px; background: var(--card); }
+.solo-play-h { display: flex; align-items: baseline; justify-content: space-between; }
+.solo-play-n {
+  font-family: var(--font-display); font-stretch: var(--display-stretch);
+  font-size: 28px; line-height: 1; font-weight: 900; color: var(--text); letter-spacing: -0.02em;
+}
+.solo-play-par { font-size: 12px; font-weight: 800; letter-spacing: 0.08em; text-transform: uppercase; color: var(--muted); }
+.solo-station { display: flex; flex-direction: column; gap: 2px; }
+.solo-station b { font-size: 18px; font-weight: 800; color: var(--text); }
+.solo-station > span { font-size: 14px; color: var(--text-2); }
+.solo-station > span::first-letter { text-transform: uppercase; }
+.solo-strokes { display: grid; grid-template-columns: repeat(6, 1fr); gap: 6px; }
+.solo-strokes button {
+  min-height: 56px; border-radius: 14px; background: var(--inset); border: 1px solid var(--edge);
+  font-family: var(--font-display); font-stretch: var(--display-stretch); font-size: 22px; font-weight: 800; color: var(--text);
+}
+.solo-strokes button.par { border-color: var(--text-2); }
+.solo-strokes button.on { background: var(--ink); color: var(--on-ink); border-color: var(--ink); }
+.solo-strokes button:active { transform: scale(0.95); }
+.solo-hint { font-size: 12.5px; color: var(--muted); }
+.solo-done { display: flex; flex-direction: column; gap: 4px; padding: 16px; border-radius: 18px; background: var(--card); }
+.solo-done b { font-size: 16px; font-weight: 800; color: var(--text); }
+.solo-done span { font-size: 13.5px; color: var(--text-2); }
+.solo-actions { display: flex; flex-direction: column; align-items: center; gap: 8px; }
+.solo-actions .cta { width: 100%; }
+.solo-link {
+  display: inline-flex; align-items: center; gap: 6px; padding: 8px 12px;
+  font-size: 13px; font-weight: 800; color: var(--green-label);
+}
+
+/* ============================================================
+   SHOT QUIZ — "where you lose shots" before rounds exist
+   ============================================================ */
+.sq { display: flex; flex-direction: column; gap: 18px; }
+.sq-top { display: flex; align-items: center; gap: 12px; }
+.sq-top .icon-btn { width: 38px; height: 38px; flex: none; }
+.sq-prog { flex: 1; display: flex; gap: 4px; }
+.sq-prog i { flex: 1; height: 5px; border-radius: 3px; background: color-mix(in oklch, var(--text) 13%, transparent); transition: background-color var(--dur-fast) var(--ease-out); }
+.sq-prog i.done { background: var(--green); }
+.sq-prog i.cur { background: var(--text); }
+.sq-count { font-size: 12.5px; font-weight: 800; color: var(--muted); }
+.sq-q { display: flex; flex-direction: column; gap: 6px; animation: sq-in 260ms var(--ease-out); }
+.sq-q h2 {
+  margin: 0; font-family: var(--font-display); font-stretch: var(--display-stretch);
+  font-size: 26px; line-height: 1.1; font-weight: 800; letter-spacing: -0.01em; color: var(--text);
+}
+.sq-q p { margin: 0; font-size: 14px; color: var(--text-2); }
+@keyframes sq-in { from { opacity: 0; transform: translateY(6px); } to { opacity: 1; transform: none; } }
+@media (prefers-reduced-motion: reduce) { .sq-q { animation: none; } }
+.sq-opts { display: flex; flex-direction: column; gap: 8px; }
+.sq-opt {
+  min-height: 56px; padding: 0 18px; border-radius: 16px; text-align: left;
+  background: var(--card); border: 1px solid transparent; font-size: 17px; font-weight: 800; color: var(--text);
+}
+.sq-opt:active { transform: scale(0.98); }
+.sq-opt.on { background: var(--ink); color: var(--on-ink); }
+.sq-opt.unsure { min-height: 46px; background: transparent; border: 1px dashed color-mix(in oklch, var(--text) 25%, transparent); font-size: 15px; color: var(--text-2); }
+.sq-est {
+  display: flex; align-items: center; gap: 10px; padding: 12px 14px; border-radius: 16px;
+  background: var(--blue-note-bg); color: var(--blue-text); font-size: 13px; line-height: 1.45; font-weight: 600;
+}
+.sq-est svg { flex: none; }
+.sq-est span { flex: 1; }
+.sq-est button {
+  flex: none; padding: 6px 12px; border-radius: 999px; background: var(--card);
+  font-size: 12.5px; font-weight: 800; color: var(--text);
+}

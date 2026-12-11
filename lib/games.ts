@@ -18,6 +18,7 @@ export type Game = {
   rules: string;      // how to play, kept short
   scoring: string;    // the number the golfer writes down
   target?: number;    // the pass mark: a score at or over it is a pass
+  play?: "round";     // played hole by hole in the app instead of one number
 };
 
 export const GAMES: Game[] = [
@@ -120,6 +121,19 @@ export const GAMES: Game[] = [
       "Ten balls, full routine, new target line each time. Count the ones that finish on it.",
     scoring: "Greens found out of 10",
     target: 4,
+  },
+  {
+    id: "solo-nine",
+    name: "Solo nine",
+    area: "chipping",
+    attempts: 27,
+    rules:
+      "A pressure round on the practice ground. Nine holes, each a chip, pitch or bunker shot " +
+      "from a set lie and distance, played out to the hole. Par is 2. Points per hole: 3 for " +
+      "holing out, 2 for par, 1 for a bogey. One ball, no do-overs.",
+    scoring: "Points out of 27",
+    target: 18,
+    play: "round",
   },
 ];
 

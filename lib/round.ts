@@ -210,6 +210,7 @@ export type LeakReport = {
   hasTrend: boolean;
   categories: LeakCategory[];    // ranked, biggest leak first
   worstKey: LeakKey | null;      // the top leak, if any category is "below"
+  estimate?: boolean;            // built from quiz answers, not logged rounds
 };
 
 /** The numbers one report is scored against: the flat defaults or a band. */
@@ -280,7 +281,7 @@ function readFor(c: LeakCategory, isTop: boolean, threePutts: number): string {
     case "shortGame":
       return `Your short game ${head} — up and down just ${v} of the time against a ${t} target, ${shots}.`;
     case "putting":
-      return `Your putting ${head} — ${c.detail}, against a ${t} mark and ${threePutts} three-putts. ${shots[0].toUpperCase()}${shots.slice(1)}.`;
+      return `Your putting ${head} — ${c.detail}, against a mark of ${t} ${c.noun === "putts a hole" ? "a hole" : "per green hit"} and ${threePutts} three-putts a round. ${shots[0].toUpperCase()}${shots.slice(1)}.`;
     default:
       return `Your ${c.label.toLowerCase()} ${head}, ${shots}.`;
   }
@@ -428,19 +429,7 @@ export function leakReport(rounds: SavedRound[], band: BandKey | null = null): L
     ),
   ];
 
-  // rank: biggest cost first, then by status, then by raw distance below target
-  const order: Record<LeakStatus, number> = { below: 0, around: 1, above: 2, na: 3 };
-  const belowBy = (c: LeakCategory) =>
-    c.value === null ? -Infinity : c.target - c.value;
-  cats.sort((a, b) =>
-    b.costPerRound - a.costPerRound ||
-    order[a.status] - order[b.status] ||
-    belowBy(b) - belowBy(a),
-  );
-
-  cats.forEach((c, i) => { c.read = readFor(c, i === 0, bench.threePuttPer18); });
-
-  const worst = cats.find((c) => c.status === "below") ?? null;
+  const worst = rankCategories(cats, bench);
 
   return {
     rounds: usable.length,
@@ -456,6 +445,70 @@ export function leakReport(rounds: SavedRound[], band: BandKey | null = null): L
     hasTrend: usable.length >= 2,
     categories: cats,
     worstKey: worst ? worst.key : null,
+  };
+}
+
+// rank: biggest cost first, then by status, then by raw distance below target;
+// writes each card's one-line read and returns the top leak
+function rankCategories(cats: LeakCategory[], bench: Bench): LeakCategory | null {
+  const order: Record<LeakStatus, number> = { below: 0, around: 1, above: 2, na: 3 };
+  const belowBy = (c: LeakCategory) =>
+    c.value === null ? -Infinity : c.target - c.value;
+  cats.sort((a, b) =>
+    b.costPerRound - a.costPerRound ||
+    order[a.status] - order[b.status] ||
+    belowBy(b) - belowBy(a),
+  );
+  cats.forEach((c, i) => { c.read = readFor(c, i === 0, bench.threePuttPer18); });
+  return cats.find((c) => c.status === "below") ?? null;
+}
+
+/** A typical round described in numbers, from the golfer's own answers. */
+export type RoundEstimate = {
+  overPar: number | null;   // usual score over par for 18
+  firPct: number | null;
+  girPct: number | null;
+  scrPct: number | null;
+  puttsPerHole: number | null;
+  threePutts: number | null; // per round
+};
+
+/**
+ * The leak report built from a golfer's answers instead of logged rounds: the
+ * same benchmarks, shot costs and ranking, so the page and the practice split
+ * work before the first round is in. Marked as an estimate throughout.
+ */
+export function estimateReport(e: RoundEstimate, band: BandKey | null = null): LeakReport {
+  const bench = benchFor(band);
+  const ans = (v: number | null, text: string) => (v === null ? "you weren't sure" : `about ${text}, from your answers`);
+  const cats: LeakCategory[] = [
+    pctCategory("driving", e.firPct, ans(e.firPct, `${Math.round(((e.firPct ?? 0) / 100) * 14)} of 14 fairways`), [], bench),
+    pctCategory("approach", e.girPct, ans(e.girPct, `${Math.round(((e.girPct ?? 0) / 100) * 18)} of 18 greens`), [], bench),
+    pctCategory("shortGame", e.scrPct, ans(e.scrPct, `${Math.round(e.scrPct ?? 0)}% of missed greens saved`), [], bench),
+    puttCategory(
+      e.puttsPerHole,
+      (e.threePutts ?? THREE_PUTT_BENCHMARK),
+      ans(e.puttsPerHole, `${Math.round((e.puttsPerHole ?? 0) * 18)} putts${e.threePutts != null ? ` and ${e.threePutts} three-putts` : ""} a round`),
+      [],
+      bench,
+    ),
+  ];
+  const worst = rankCategories(cats, bench);
+  return {
+    rounds: 0,
+    holes: 0,
+    band,
+    puttingBasis: "hole",
+    puttsPerHole: e.puttsPerHole,
+    scoringBand: bandForScoring(e.overPar),
+    puttsPerGir: null,
+    puttsGirOf: 0,
+    prox: { in10: 0, "10to30": 0, out30: 0 },
+    proxOf: 0,
+    hasTrend: false,
+    categories: cats,
+    worstKey: worst ? worst.key : null,
+    estimate: true,
   };
 }
 
