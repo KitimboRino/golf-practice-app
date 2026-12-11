@@ -10,16 +10,15 @@ import {
 } from "@/lib/db";
 import { SwingReplay, type ReplayCommand } from "./SwingReplay";
 import { SwingCompare, fmtDay, type SwingShown } from "./SwingCompare";
-import { WatchButton } from "./VideoSheet";
-import { drillsForMetric, drillsForSequence } from "@/lib/swingDrills";
-import type { LibDrill } from "@/lib/library";
+import {
+  FocusCard, ReadoutList, PositionFilm, SequenceCard, METRIC_AT,
+  chooseFocus, focusBadge, savedFocus, saveFocus,
+} from "./swing/Readout";
 import { packFrames } from "@/lib/swingReplay";
 import { detectPhases, smoothFrames } from "@/lib/swingPhases";
 import { measureSwing, type PositionReading } from "@/lib/swingMetrics";
-import {
-  METRICS, statusFor, formatMetric, SEQ_GOOD, SEQ_LABEL, type Handedness, type SwingView,
-} from "@/lib/swingBaseline";
-import { detectPositions, P_KEYS, P_LABEL, P_HINT, type PKey } from "@/lib/swingPositions";
+import type { Handedness, MetricKey, SwingView } from "@/lib/swingBaseline";
+import { detectPositions, P_KEYS, P_LABEL, type PKey } from "@/lib/swingPositions";
 import { localDate } from "@/lib/date";
 
 const RECORD_MS = 4000;
@@ -63,6 +62,12 @@ export function SwingCheck({ onBack }: { onBack: () => void }) {
   const [progress, setProgress] = useState(0);
   const [shown, setShown] = useState<Shown | null>(null);
   const [jump, setJump] = useState<ReplayCommand | null>(null);
+  const cmdSeq = useRef(0);
+  const [focusPick, setFocusPick] = useState<MetricKey | null>(null);
+  const show = (next: Shown) => {
+    setShown(next);
+    setFocusPick(savedFocus(next.view));
+  };
   const [other, setOther] = useState<Shown | null>(null); // the swing being compared against
   const [confirmDel, setConfirmDel] = useState(false);
   // past swings measured the current way, newest first, and which have video
@@ -340,7 +345,7 @@ export function SwingCheck({ onBack }: { onBack: () => void }) {
       doneFx();
       const id = uuid();
       const packed = packFrames(frames);
-      setShown({
+      show({
         swingId: id, fresh: true, date: today(), view,
         metrics: result.metrics, positions: result.positions, sequence: result.sequence,
         backswingMs: result.backswingMs, downswingMs: result.downswingMs,
@@ -410,7 +415,7 @@ export function SwingCheck({ onBack }: { onBack: () => void }) {
 
   const openPast = async (s: SavedSwing) => {
     tapFx();
-    setShown(await loadShown(s));
+    show(await loadShown(s));
     setJump(null);
     setConfirmDel(false);
     setStage("results");
@@ -462,46 +467,70 @@ export function SwingCheck({ onBack }: { onBack: () => void }) {
         )}
 
         {supported && stage === "intro" && (
-          <div className="swingcheck-intro">
-            <div className="fault-note">
-              <span className="icon-tile sm dim"><Icon name="info" size={15} /></span>
-              <span>
-                Processed entirely on this device — the video never leaves your phone.
-                {keepVideo
-                  ? " It's kept on the phone so you can replay it (your 20 newest), never in backups, and deleting a swing deletes its video."
-                  : " Videos aren't being kept: you can replay a swing right after recording it, then only the numbers stay."}
-              </span>
-            </div>
-            <button className="swingcheck-autotoggle" onClick={() => setKeepVideo(!keepVideo)}>
-              <Icon name={keepVideo ? "toggle_on" : "toggle_off"} size={20} fill={keepVideo} />
-              {keepVideo ? "Keeping videos for replay — tap to stop" : "Not keeping videos — tap to keep them"}
-            </button>
-            <div className="swingcheck-setup">
-              <div className="rgrp-lbl">You swing</div>
-              <div className="seg swingcheck-views" role="group" aria-label="Handedness">
-                <button aria-pressed={hand === "right"} onClick={() => setHand("right")}>Right-handed</button>
-                <button aria-pressed={hand === "left"} onClick={() => setHand("left")}>Left-handed</button>
+          <div className="sw-intro">
+            <section className="sw-hero">
+              <div className="sw-hero-art" aria-hidden>{view === "face" ? <GuideFaceOn /> : <GuideDownLine />}</div>
+              <div className="sw-hero-copy">
+                <h2 className="sw-hero-h">One swing.<br />Measured.</h2>
+                <p className="sw-hero-p">
+                  Your phone tracks 33 points on your body in 3D, then reads your positions,
+                  turn and tempo. Nothing leaves the phone.
+                </p>
               </div>
-            </div>
-            <div className="swingcheck-setup">
-              <div className="rgrp-lbl">Before you record</div>
-              <ul className="swingcheck-tips">
-                <li>Stand about 8ft (2.5m) back with your full body in frame: face-on gives the truest numbers, down the line works too</li>
-                <li>Prop the phone up rather than holding it</li>
-                <li>A 4-second clip is plenty — the swing itself is quick</li>
-                <li>Recording starts on its own once it sees you swing — no need to tap anything after you&apos;re set up</li>
-              </ul>
-            </div>
-            <button className="cta" onClick={startCamera}>
-              <Icon name="videocam" size={22} fill />Start camera
-            </button>
+              <div className="sw-seg on-ink" role="group" aria-label="Camera angle">
+                <button aria-pressed={view === "face"} onClick={() => setView("face")}>Face-on</button>
+                <button aria-pressed={view === "dtl"} onClick={() => setView("dtl")}>Down the line</button>
+              </div>
+              <button className="sw-hero-cta" onClick={startCamera}>
+                <Icon name="videocam" size={21} />Start camera
+              </button>
+            </section>
+
+            <section className="sw-settings" aria-label="Settings">
+              <div className="sw-set-row">
+                <span className="sw-set-lbl">You swing</span>
+                <div className="sw-seg sm" role="group" aria-label="Handedness">
+                  <button aria-pressed={hand === "right"} onClick={() => setHand("right")}>Right</button>
+                  <button aria-pressed={hand === "left"} onClick={() => setHand("left")}>Left</button>
+                </div>
+              </div>
+              <button className="sw-set-row" role="switch" aria-checked={keepVideo} onClick={() => setKeepVideo(!keepVideo)}>
+                <span className="sw-set-lbl">
+                  Keep videos for replay
+                  <small>{keepVideo ? "Your 20 newest, on this phone only, never in backups" : "Replay right after recording, then only the numbers stay"}</small>
+                </span>
+                <span className={"sw-switch" + (keepVideo ? " on" : "")} aria-hidden><span /></span>
+              </button>
+            </section>
+
+            <section className="sw-howto" aria-label="How to film">
+              <h3 className="sw-group-h">How to film</h3>
+              <ol>
+                <li><b className="num">1</b><span>Prop the phone up about <strong>8 ft (2.5 m)</strong> away with your whole body in frame.</span></li>
+                <li><b className="num">2</b><span>Line up with the outline, then hold still for a moment.</span></li>
+                <li><b className="num">3</b><span>Swing. Recording starts on its own when you move.</span></li>
+              </ol>
+            </section>
+
             {past.length > 0 && (
-              <div className="swingcheck-past">
-                <div className="rgrp-lbl">Your swings</div>
-                {past.slice(0, 12).map((s) => (
-                  <PastRow key={s.id} s={s} video={withVideo.has(s.id)} onOpen={() => openPast(s)} />
-                ))}
-              </div>
+              <section className="sw-recent" aria-label="Your swings">
+                <h3 className="sw-group-h">Your swings</h3>
+                <div className="sw-recent-strip" role="list">
+                  {past.slice(0, 12).map((p) => (
+                    <button role="listitem" key={p.id} className="sw-recent-card" onClick={() => openPast(p)}>
+                      <span className="sw-recent-pic">
+                        {/* eslint-disable-next-line @next/next/no-img-element */}
+                        {p.measurements.top.thumbnailDataUrl && <img src={p.measurements.top.thumbnailDataUrl} alt="" />}
+                        {withVideo.has(p.id) && <span className="sw-recent-play" aria-label="Has video"><Icon name="play_arrow" size={13} /></span>}
+                      </span>
+                      <span className="sw-recent-date">{fmtDay(p.date)}</span>
+                      <span className="sw-recent-stat num">
+                        {p.metrics?.tempo != null ? `${p.metrics.tempo.toFixed(1)}:1` : p.view === "dtl" ? "Down the line" : "Face-on"}
+                      </span>
+                    </button>
+                  ))}
+                </div>
+              </section>
             )}
           </div>
         )}
@@ -565,110 +594,100 @@ export function SwingCheck({ onBack }: { onBack: () => void }) {
         )}
 
         {stage === "processing" && (
-          <div className="swingcheck-processing">
-            <div className="swingcheck-spinner" aria-hidden />
-            <div className="swingcheck-step">Analyzing your swing… {progress}%</div>
-          </div>
+          <section className="sw-proc" aria-live="polite">
+            <div className="sw-hero-art" aria-hidden>{view === "face" ? <GuideFaceOn /> : <GuideDownLine />}</div>
+            <span className="sw-kicker on-ink">Measuring</span>
+            <div className="sw-proc-pct num">{progress}<small>%</small></div>
+            <div className="sw-proc-bar" aria-hidden><span style={{ transform: `scaleX(${progress / 100})` }} /></div>
+            <ol className="sw-proc-steps">
+              <li className={progress < 70 ? "now" : "done"}>Tracking 33 points on your body</li>
+              <li className={progress >= 70 && progress < 100 ? "now" : progress >= 100 ? "done" : ""}>Every frame through the downswing</li>
+              <li className={progress >= 100 ? "now" : ""}>Finding positions, measuring</li>
+            </ol>
+          </section>
         )}
 
-        {stage === "results" && shown && (
-          <div className="swingcheck-results">
-            {!shown.fresh && <div className="rgrp-lbl">{fmtDay(shown.date)}</div>}
-            {shown.clip ? (
-              <SwingReplay
-                clip={shown.clip.blob}
-                frames={shown.clip.frames}
-                marks={P_KEYS.filter((k) => shown.positions[k]).map((k) => ({ key: k, label: P_LABEL[k], t: shown.positions[k]!.t }))}
-                command={jump}
+        {stage === "results" && shown && (() => {
+          const focus = chooseFocus(shown, focusPick);
+          const marks = P_KEYS.filter((k) => shown.positions[k]).map((k) => ({ key: k, label: P_LABEL[k], t: shown.positions[k]!.t }));
+          const jumpToP = (k: PKey) => {
+            const r = shown.positions[k];
+            if (!r) return;
+            tapFx();
+            setJump({ type: "seek", t: r.t, n: ++cmdSeq.current });
+            document.getElementById("sw-replay")?.scrollIntoView({ behavior: "smooth", block: "start" });
+          };
+          const focusAt = focus ? METRIC_AT[focus.key] : null;
+          return (
+            <div className="sw-results">
+              <div className="sw-meta">
+                <span>{shown.fresh ? "Just now" : fmtDay(shown.date)}</span>
+                <span aria-hidden>·</span>
+                <span>{shown.view === "face" ? "Face-on" : "Down the line"}</span>
+              </div>
+
+              {shown.clip ? (
+                <div className="sw-bleed">
+                  <SwingReplay
+                    clip={shown.clip.blob}
+                    frames={shown.clip.frames}
+                    marks={marks}
+                    command={jump}
+                    badge={focus ? focusBadge(shown, focus.key) : null}
+                    anchorId="sw-replay"
+                  />
+                </div>
+              ) : !shown.fresh && (
+                <p className="sw-fine">No video for this swing: it wasn&apos;t kept, or it was older than your 20 newest.</p>
+              )}
+
+              {focus && (
+                <FocusCard
+                  shown={shown}
+                  focus={focus}
+                  onShow={shown.clip && focusAt && shown.positions[focusAt] ? () => jumpToP(focusAt) : null}
+                  onClearPick={() => { saveFocus(shown.view, null); setFocusPick(null); }}
+                />
+              )}
+
+              <PositionFilm shown={shown} onJump={shown.clip ? jumpToP : null} />
+
+              <ReadoutList
+                shown={shown}
+                focusKey={focus?.key ?? null}
+                onFocus={(k) => {
+                  saveFocus(shown.view, k);
+                  setFocusPick(k);
+                  document.querySelector(".sw-focus")?.scrollIntoView({ behavior: "smooth", block: "center" });
+                }}
               />
-            ) : !shown.fresh && (
-              <div className="fault-note">
-                <span className="icon-tile sm dim"><Icon name="videocam_off" size={15} /></span>
-                <span>No video for this swing: it wasn&apos;t kept, or it was older than your 20 newest.</span>
+
+              {shown.sequence && <SequenceCard seq={shown.sequence} />}
+
+              <p className="sw-fine">
+                Estimated in 3D from one phone camera. The typical ranges come from published
+                figures, not your footage: a reading outside one is worth a look, not a verdict.
+                Compare swings filmed from the same angle.
+              </p>
+
+              <div className="sw-actions">
+                <button className="cta" onClick={restart}>
+                  <Icon name={shown.fresh ? "videocam" : "arrow_back"} size={22} fill={shown.fresh} />
+                  {shown.fresh ? "Record another" : "Back to your swings"}
+                </button>
+                {past.some((p) => p.id !== shown.swingId) && (
+                  <button className="btn-ghost" onClick={() => { tapFx(); setStage("pick"); }}>
+                    <Icon name="compare_arrows" size={20} />Compare with another swing
+                  </button>
+                )}
+                <button className={"swingcheck-delete" + (confirmDel ? " confirm" : "")} onClick={removeShown}>
+                  <Icon name="delete" size={17} />
+                  {confirmDel ? "Tap again to delete this swing and its video" : "Delete this swing"}
+                </button>
               </div>
-            )}
-
-            <div className="swingcheck-strip" role="list" aria-label="Swing positions">
-              {P_KEYS.map((k) => {
-                const r = shown.positions[k];
-                const src = shown.thumbs[k];
-                const canJump = !!r && !!shown.clip;
-                return (
-                  <div className={"swingcheck-pos" + (r ? "" : " missing")} role="listitem" key={k}>
-                    <button
-                      className="swingcheck-pos-btn"
-                      disabled={!canJump}
-                      onClick={() => { tapFx(); setJump({ type: "seek", t: r!.t, n: Date.now() }); window.scrollTo({ top: 0, behavior: "smooth" }); }}
-                      aria-label={canJump ? `Show ${k} in the replay` : undefined}
-                    >
-                      {src
-                        // eslint-disable-next-line @next/next/no-img-element
-                        ? <img src={src} alt={`${k}, ${P_LABEL[k]}`} className="swingcheck-thumb" />
-                        : <div className="swingcheck-thumb" aria-hidden />}
-                      <div className="swingcheck-pos-k num">{k}</div>
-                      <div className="swingcheck-pos-lbl">{P_LABEL[k]}</div>
-                      <div className="swingcheck-pos-sub">
-                        {!r ? "Not seen in the clip" : k === "P1" ? P_HINT[k] : <TurnReading r={r} />}
-                      </div>
-                    </button>
-                  </div>
-                );
-              })}
             </div>
-
-            <div className="swingcheck-metrics">
-              <div className="rgrp-lbl">
-                {shown.view === "face" ? "Measured face-on" : "Measured down the line"}
-              </div>
-              {METRICS.filter((d) => d.views.includes(shown.view)).map((def) => {
-                const v = shown.metrics[def.key];
-                const status = v == null ? null : statusFor(v, def.range);
-                const note = status === "high" ? def.high : status === "low" ? def.low : "";
-                return (
-                  <div className={"swingcheck-metric" + (status && status !== "in" ? " off" : "")} key={def.key}>
-                    <div className="swingcheck-metric-top">
-                      <span className="swingcheck-metric-lbl">{def.label}</span>
-                      <span className="swingcheck-metric-val num">{v == null ? "–" : formatMetric(def, v)}</span>
-                    </div>
-                    <div className="swingcheck-metric-sub">
-                      {v == null
-                        ? "Couldn't see this clearly in the clip"
-                        : `${note || def.about} Typical: ${formatMetric(def, def.range.min)} to ${formatMetric(def, def.range.max)}.`}
-                      {def.key === "tempo" && shown.backswingMs != null && shown.downswingMs != null && (
-                        <> Backswing {(shown.backswingMs / 1000).toFixed(2)}s, downswing {(shown.downswingMs / 1000).toFixed(2)}s.</>
-                      )}
-                    </div>
-                    {status && <DrillTips drills={drillsForMetric(def.key, status)} />}
-                  </div>
-                );
-              })}
-            </div>
-
-            {shown.sequence && <SequenceCard seq={shown.sequence} />}
-
-            <div className="fault-note">
-              <span className="icon-tile sm dim"><Icon name="info" size={15} /></span>
-              <span>
-                Estimated in 3D from one phone camera, and the typical ranges come from published
-                figures, not your footage. Treat an out-of-range number as worth a look, not a
-                verdict, and compare swings filmed from the same angle.
-              </span>
-            </div>
-            {past.some((p) => p.id !== shown.swingId) && (
-              <button className="btn-ghost" onClick={() => { tapFx(); setStage("pick"); }}>
-                <Icon name="compare_arrows" size={20} />Compare with another swing
-              </button>
-            )}
-            <button className="cta" onClick={restart}>
-              <Icon name={shown.fresh ? "videocam" : "arrow_back"} size={22} fill={shown.fresh} />
-              {shown.fresh ? "Record another" : "Back to your swings"}
-            </button>
-            <button className={"swingcheck-delete" + (confirmDel ? " confirm" : "")} onClick={removeShown}>
-              <Icon name="delete" size={17} />
-              {confirmDel ? "Tap again to delete this swing and its video" : "Delete this swing"}
-            </button>
-          </div>
-        )}
+          );
+        })()}
 
         {stage === "pick" && shown && (
           <div className="swingcheck-past">
@@ -691,11 +710,6 @@ export function SwingCheck({ onBack }: { onBack: () => void }) {
 }
 
 
-// Turn at a position: + is turned back, − is turned through (open).
-function TurnReading({ r }: { r: { shoulders: number | null; hips: number | null } }) {
-  const fmt = (v: number | null) => (v == null ? "–" : v < 0 ? `${-v}° open` : `${v}°`);
-  return <>Shoulders {fmt(r.shoulders)}<br />Hips {fmt(r.hips)}</>;
-}
 
 function PastRow({ s, video, sameView = true, onOpen }: { s: SavedSwing; video: boolean; sameView?: boolean; onOpen: () => void }) {
   return (
@@ -717,53 +731,7 @@ function PastRow({ s, video, sameView = true, onOpen }: { s: SavedSwing; video: 
   );
 }
 
-// The library drill(s) for an out-of-range reading, folded away until asked.
-function DrillTips({ drills }: { drills: LibDrill[] }) {
-  const [open, setOpen] = useState(false);
-  if (!drills.length) return null;
-  return (
-    <div className="swingcheck-drills">
-      <button className="swingcheck-drills-toggle" onClick={() => { tapFx(); setOpen((v) => !v); }} aria-expanded={open}>
-        <Icon name="fitness_center" size={15} />
-        {open ? "Hide the drill" + (drills.length > 1 ? "s" : "") : `Drill to try: ${drills[0].name}${drills.length > 1 ? ` +${drills.length - 1}` : ""}`}
-      </button>
-      {open && drills.map((d) => (
-        <div className="lib" key={d.name}>
-          <div className="lib-top"><div className="lib-name">{d.name}</div></div>
-          <div className="lib-how"><span className="lib-tag do">Do</span>{d.how}</div>
-          {d.why && <div className="lib-why"><span className="lib-tag why">Why</span>{d.why}</div>}
-          {d.video && <WatchButton url={d.video} label="Watch the drill" />}
-        </div>
-      ))}
-    </div>
-  );
-}
 
-function SequenceCard({ seq }: { seq: ("hips" | "shoulders" | "arms")[] }) {
-  const good = seq.every((p, i) => p === SEQ_GOOD[i]);
-  return (
-    <div className={"swingcheck-seq" + (good ? "" : " off")}>
-      <div className="rgrp-lbl">Downswing sequence</div>
-      <div className="swingcheck-seq-row">
-        {seq.map((p, i) => (
-          <span key={p} className="swingcheck-seq-part">
-            {i > 0 && <Icon name="arrow_forward" size={15} color="var(--icon-muted)" />}
-            <span className={"swingcheck-seq-chip" + (p === SEQ_GOOD[i] ? " in" : "")}>{SEQ_LABEL[p]}</span>
-          </span>
-        ))}
-      </div>
-      <div className="swingcheck-metric-sub">
-        {good
-          ? "The order each part reached top speed: hips first, then shoulders, then arms. That's the order good swings use."
-          : seq[0] !== "hips"
-            ? `The ${SEQ_LABEL[seq[0]].toLowerCase()} reached top speed before the hips. Good swings start the downswing from the hips; ${seq[0] === "arms" ? "arms first is the classic cast" : "shoulders first is the classic over-the-top move"}.`
-            : "Hips first, but the arms beat the shoulders: the arms are taking over from the body on the way down."}
-        {" "}Timing differences here are hundredths of a second, so check it over a few swings.
-      </div>
-      <DrillTips drills={drillsForSequence(seq)} />
-    </div>
-  );
-}
 
 // A real countdown ring, not just a pulsing dot — mounts fully "drawn" and
 // then animates down to empty over `ms`, via a CSS transition on

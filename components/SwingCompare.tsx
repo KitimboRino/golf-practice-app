@@ -7,6 +7,7 @@ import { SwingReplay, type ReplayCommand } from "./SwingReplay";
 import { P_KEYS, P_LABEL, type PKey } from "@/lib/swingPositions";
 import { formatMetric, statusFor, SEQ_GOOD, SEQ_LABEL, type SeqPart, type SwingView } from "@/lib/swingBaseline";
 import { bodyFit, compareRows, timeMapper } from "@/lib/swingCompare";
+import { Gauge } from "./swing/Gauge";
 import type { PositionReading, SwingMetrics } from "@/lib/swingMetrics";
 import type { PackedFrame } from "@/lib/swingReplay";
 
@@ -78,7 +79,7 @@ export function SwingCompare({ a, b, onBack }: { a: SwingShown; b: SwingShown; o
   const bLbl = fmtDay(b.date);
 
   return (
-    <div className="swingcheck-results">
+    <div className="sw-results swcmp">
       <div className="swcmp-head">
         <span className="swcmp-key a">{aLbl}</span>
         <span className="swcmp-vs">vs</span>
@@ -120,10 +121,10 @@ export function SwingCompare({ a, b, onBack }: { a: SwingShown; b: SwingShown; o
           )}
 
           {shared.length > 0 && (
-            <div className="replay-marks" role="group" aria-label="Show both at a position">
-              <button className="chip-btn" onClick={playBoth}><Icon name="play_arrow" size={15} />Play both</button>
+            <div className="sw-pchips" role="group" aria-label="Show both at a position">
+              <button className="sw-pchip play" onClick={playBoth}><Icon name="play_arrow" size={16} fill />Play both</button>
               {shared.map((k) => (
-                <button key={k} className={"chip-btn" + (at === k ? " on" : "")} onClick={() => goTo(k)}>{k}</button>
+                <button key={k} className="sw-pchip num" aria-pressed={at === k} onClick={() => goTo(k)}>{k}</button>
               ))}
             </div>
           )}
@@ -140,44 +141,55 @@ export function SwingCompare({ a, b, onBack }: { a: SwingShown; b: SwingShown; o
         </div>
       )}
 
-      <div className="swingcheck-metrics">
-        <div className="swcmp-row swcmp-row-head">
-          <span />
-          <span className="num">{a.fresh ? "This" : "A"}</span>
-          <span className="num">B</span>
-          <span className="num">Change</span>
+      <section className="sw-readout" aria-label="Readings side by side">
+        <div className="swcmp-legend-row">
+          <h3 className="sw-group-h">Readings</h3>
+          <span className="swcmp-legend">
+            <span><i className="sw-needle-key a" />{a.fresh ? "This" : "A"}</span>
+            <span><i className="sw-needle-key b" />B</span>
+          </span>
         </div>
-        {rows.map((r) => {
-          const off = (v: number | null) => v != null && statusFor(v, r.def.range) !== "in";
-          const diffTxt = r.diff == null ? "–"
-            : r.def.unit === ":1" ? `${r.diff > 0 ? "+" : ""}${r.diff.toFixed(1)}`
-            : `${r.diff > 0 ? "+" : ""}${Math.round(r.diff)}${r.def.unit === "°" ? "°" : " cm"}`;
-          return (
-            <div className="swcmp-row" key={r.def.key}>
-              <span className="swcmp-lbl">{r.def.label}</span>
-              <span className={"num" + (off(r.a) ? " off" : "")}>{r.a == null ? "–" : formatMetric(r.def, r.a)}</span>
-              <span className={"num" + (off(r.b) ? " off" : "")}>{r.b == null ? "–" : formatMetric(r.def, r.b)}</span>
-              <span className="num swcmp-diff">{diffTxt}</span>
-            </div>
-          );
-        })}
-        <div className="swingcheck-metric-sub swcmp-foot">
-          Change is this swing minus the other. Values outside the typical range are marked in blue.
+        <div className="sw-group">
+          {rows.map((r) => {
+            const diffTxt = r.diff == null ? "–"
+              : r.def.unit === ":1" ? `${r.diff > 0 ? "+" : ""}${r.diff.toFixed(1)}`
+              : `${r.diff > 0 ? "+" : ""}${Math.round(r.diff)}${r.def.unit === "°" ? "°" : " cm"}`;
+            const off = r.a != null && statusFor(r.a, r.def.range) !== "in";
+            return (
+              <div className={"sw-row static" + (off ? " off" : "")} key={r.def.key}>
+                <span className="sw-row-lbl">{r.def.label}</span>
+                <span className="sw-row-val num">
+                  {r.a == null ? "–" : formatMetric(r.def, r.a)}
+                  <small> vs {r.b == null ? "–" : formatMetric(r.def, r.b)}</small>
+                </span>
+                <Gauge def={r.def} value={r.a} other={r.b} />
+                <span className="sw-row-st num">{r.diff == null ? "Not seen in both" : Math.abs(r.diff) < (r.def.unit === ":1" ? 0.05 : 0.5) ? "No change" : `Change ${diffTxt}`}</span>
+              </div>
+            );
+          })}
         </div>
-      </div>
+        <p className="sw-fine">Change is this swing minus the other. The aqua band is the typical range.</p>
+      </section>
 
       {(a.sequence || b.sequence) && (
-        <div className="swingcheck-seq">
-          <div className="rgrp-lbl">Downswing sequence</div>
+        <section className="sw-seq">
+          <h3 className="sw-group-h">Downswing sequence</h3>
           {[[aLbl, a.sequence], [bLbl, b.sequence]].map(([lbl, seq]) => (
             <div className="swcmp-seq" key={lbl as string}>
               <span className="swcmp-seq-lbl">{lbl as string}</span>
-              {seq ? (seq as SeqPart[]).map((p, i) => (
-                <span key={p} className={"swingcheck-seq-chip" + (p === SEQ_GOOD[i] ? " in" : " seq-off")}>{SEQ_LABEL[p]}</span>
-              )) : <span className="swingcheck-metric-sub">Not read</span>}
+              {seq ? (
+                <ol className="sw-seq-track">
+                  {(seq as SeqPart[]).map((p, i) => (
+                    <li key={p} className={p === SEQ_GOOD[i] ? "in" : "off"}>
+                      <span className="sw-seq-n num">{i + 1}</span>
+                      <span className="sw-seq-name">{SEQ_LABEL[p]}</span>
+                    </li>
+                  ))}
+                </ol>
+              ) : <span className="sw-row-st">Not read</span>}
             </div>
           ))}
-        </div>
+        </section>
       )}
 
       <button className="cta" onClick={onBack}>
