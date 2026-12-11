@@ -51,3 +51,18 @@ export function bandForScoring(overPer18: number | null): BandKey | null {
   if (overPer18 < 18.5) return "ten";
   return "twenty";
 }
+
+// The golfer's band choice, shared by the leak screen and the session's
+// practice split. Absent = follow their scoring.
+export const BAND_KEY = "leakBand";
+
+export function savedBand(): BandKey | null {
+  try {
+    const v = localStorage.getItem(BAND_KEY);
+    return v && v in BANDS ? (v as BandKey) : null;
+  } catch { return null; }
+}
+
+export function saveBand(b: BandKey | null) {
+  try { if (b) localStorage.setItem(BAND_KEY, b); else localStorage.removeItem(BAND_KEY); } catch { /* ignore */ }
+}

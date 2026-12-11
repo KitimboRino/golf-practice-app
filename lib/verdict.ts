@@ -242,7 +242,9 @@ export function sessionBalls(s: SavedSession): number {
     s.irons.solid + s.irons.fat + s.irons.thin +
     s.chipping.on + s.chipping.off +
     (s.pitching?.close ?? 0) + (s.pitching?.short ?? 0) + (s.pitching?.long ?? 0) +
-    s.putting.in + s.putting.out
+    s.putting.in + s.putting.out +
+    // the pressure set and the range round are balls hit too
+    (s.pressure?.of ?? 0) + (s.course?.of ?? 0)
   );
 }
 

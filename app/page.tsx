@@ -51,6 +51,10 @@ const Course = dynamic(() => SCREENS.course().then((m) => m.Course));
 const SwingCheck = dynamic(() => SCREENS.swing().then((m) => m.SwingCheck));
 const PlanReport = dynamic(() => SCREENS.report().then((m) => m.PlanReport));
 import { LiveRound, leakReport } from "@/lib/round";
+import { savedBand } from "@/lib/benchmarks";
+import { practiceSplit, splitTargets, type PracticeSplit } from "@/lib/practiceSplit";
+import { courseMarks, courseResult, COURSE_SHOTS, PRESSURE_BALLS, type CourseMark, type ShapeStep } from "@/lib/sessionShape";
+import { ShapeStrip, PressureBlock, CourseBlock, pressureOf, type PressureLive, type StepState } from "@/components/SessionShape";
 import { InstallPrompt } from "@/components/InstallPrompt";
 import { ThemeToggle } from "@/components/ThemeToggle";
 import { GlareToggle } from "@/components/GlareToggle";
@@ -119,6 +123,9 @@ type Live = {
   // quick session only: which areas are in play, and an optional focus (e.g. from Fixes)
   areas?: (keyof Strips)[];
   focus?: QuickFocus;
+  // the two test blocks after the practice areas
+  pressure?: PressureLive;
+  course?: CourseMark[];
 };
 
 const STRIP_TOTAL = (s: Strips) =>
@@ -160,6 +167,12 @@ function toLive(s: SavedSession): Live {
     bestClub: s.chipping.bestClub, startedAt: s.startedAt ?? Date.now(),
     strips: stripsFrom(s),
     setup: s.setup ? JSON.parse(JSON.stringify(s.setup)) : undefined,
+    // the shot order isn't saved, so an edited set lists its makes first
+    pressure: s.pressure ? {
+      area: s.pressure.area, pass: s.pressure.pass,
+      shots: Array.from({ length: s.pressure.of }, (_, i) => i < s.pressure!.made),
+    } : undefined,
+    course: s.course ? courseMarks(s.course) : undefined,
   };
 }
 
@@ -179,6 +192,8 @@ function fromLive(l: Live) {
     strips: c,
     setup: cleanSetup(l.setup),
     startedAt: l.startedAt,
+    pressure: l.pressure?.shots.length ? pressureOf(l.pressure) : undefined,
+    course: l.course && courseResult(l.course).of > 0 ? courseResult(l.course) : undefined,
   };
 }
 
@@ -194,7 +209,8 @@ function cleanSetup(s: Live["setup"]): SavedSession["setup"] {
 }
 
 function anyLogged(l: Live) {
-  return STRIP_TOTAL(l.strips) > 0 || !!l.bestClub || !!l.notes.trim();
+  return STRIP_TOTAL(l.strips) > 0 || !!l.bestClub || !!l.notes.trim() ||
+    !!l.pressure?.shots.length || (!!l.course && courseResult(l.course).of > 0);
 }
 
 // find the plan position of a saved session by weekId + label, within one
@@ -437,6 +453,14 @@ export default function Page() {
     } | null
   >(null);
   const [rounds, setRounds] = useState<SavedRound[]>([]);
+  // the warm-up was done (not skipped) today, for the session's shape strip
+  const [warmedUp, setWarmedUp] = useState(false);
+  useEffect(() => {
+    getMeta<string>("warmedUp").then((d) => setWarmedUp(d === localDate())).catch(() => {});
+  }, []);
+  // practice split from the rounds, against the same band the leak screen uses
+  const leakBase = rounds.length ? leakReport(rounds) : null;
+  const split = leakBase ? practiceSplit(leakReport(rounds, savedBand() ?? leakBase.scoringBand ?? "ten")) : null;
   const [swings, setSwings] = useState<SavedSwing[]>([]);
   const [round, setRound] = useState<LiveRound | null>(null);
   const [roundView, setRoundView] = useState<{ round: SavedRound; fresh: boolean } | null>(null);
@@ -1059,7 +1083,8 @@ export default function Page() {
         {tab === "session" && live && (
           <SessionScreen week={week} session={session} pitchFocus={pitchFocus} live={live} setLive={setLive}
                          overrides={overrides} onRestoreDrill={(a) => swapDrill(a, null)}
-                         editMode={!!editOrig} onFinish={finishSession} onDiscard={discard} />
+                         editMode={!!editOrig} onFinish={finishSession} onDiscard={discard}
+                         split={split} warmedUp={warmedUp} />
         )}
         {tab === "trends" && (
           <Trends history={history} rounds={rounds} swings={swings} activePlan={activePlan} onDelete={onDelete} onEdit={editSession}
@@ -1080,7 +1105,11 @@ export default function Page() {
           />
         )}
         {tab === "warmup" && (
-          <Warmup onSkip={dismissWarmup} onReady={dismissWarmup} />
+          <Warmup onSkip={dismissWarmup} onReady={async () => {
+            setWarmedUp(true);
+            await setMeta("warmedUp", today());
+            await dismissWarmup();
+          }} />
         )}
         {tab === "round" && (
           <Round
@@ -1696,8 +1725,10 @@ function liveNote(area: AreaKey, strip: string[]): string {
 }
 
 function SessionScreen({
-  week, session, pitchFocus, live, setLive, overrides, onRestoreDrill, editMode, onFinish, onDiscard,
+  week, session, pitchFocus, live, setLive, overrides, onRestoreDrill, editMode, onFinish, onDiscard, split, warmedUp,
 }: {
+  split: PracticeSplit | null;   // ball counts from the golfer's rounds; null with no rounds
+  warmedUp: boolean;
   week: Week; session: Session;
   pitchFocus: { name: string; how: string; sticks: string | null; video?: string };
   live: Live;
@@ -1711,9 +1742,11 @@ function SessionScreen({
   const areaFilter = live.areas;
   const isQuick = live.weekId === ADHOC;                 // truly ad-hoc: no drills, no flow strip
   const venueLimited = !isQuick && !!areaFilter?.length; // a plan session at a smaller venue
-  const steps = areaFilter?.length
+  const targets = split ? splitTargets(split) : null;
+  const steps = (areaFilter?.length
     ? areaFilter.map((a) => STEPS.find((s) => s.area === a)).filter((s): s is StepDef => !!s)
-    : STEPS;
+    : STEPS
+  ).map((s) => (targets ? { ...s, target: targets[s.area] } : s));
 
   // one area open at a time — the "active" area; the rest stay collapsed
   const [openId, setOpenId] = useState<string | null>(() => steps[0]?.id ?? null);
@@ -1770,8 +1803,16 @@ function SessionScreen({
   const areaLogged = (a: AreaKey) => live.strips[a].length > 0 || (a === "chipping" && !!live.bestClub.trim());
   const logged = steps.filter((s) => areaLogged(s.area)).length;
   const total = steps.length;
-  const canFinish = editMode || logged > 0;
-  const totalBalls = steps.reduce((n, s) => n + live.strips[s.area].length, 0);
+  const canFinish = editMode || logged > 0 || !!live.pressure?.shots.length ||
+    (!!live.course && courseResult(live.course).of > 0);
+  const totalBalls = steps.reduce((n, s) => n + live.strips[s.area].length, 0) +
+    (live.pressure?.shots.length ?? 0) + (live.course ? courseResult(live.course).of : 0);
+  // the course block needs full shots; a putting-green session skips it
+  const hasCourse = steps.some((s) => s.area === "driving" || s.area === "irons");
+  // pressure goes where the split leans hardest, among the areas in play
+  const pressureArea: AreaKey = (split
+    ? [...split.rows].filter((r) => steps.some((s) => s.area === r.area)).sort((a, b) => (b.share - b.base) - (a.share - a.base) || b.share - a.share)[0]?.area
+    : undefined) ?? steps[0]?.area ?? "putting";
 
   const drillFor = (step: StepDef): { line: string; cards: { how: string; name?: string; video?: string }[]; sticks: string[]; swapped?: boolean } => {
     const ov = editMode ? undefined : overrides[step.area];
@@ -1833,6 +1874,33 @@ function SessionScreen({
               {live.focus.video && <WatchButton url={live.focus.video} label="Watch the drill" size={15} />}
             </span>
           </div>
+        )}
+
+        {(() => {
+          const pressureDone = (live.pressure?.shots.length ?? 0) >= PRESSURE_BALLS;
+          const courseOf = live.course ? courseResult(live.course).of : 0;
+          const done: Record<ShapeStep, boolean> = {
+            warmup: warmedUp, practice: logged === total, pressure: pressureDone, course: courseOf >= COURSE_SHOTS,
+          };
+          const order: ShapeStep[] = hasCourse ? ["warmup", "practice", "pressure", "course"] : ["warmup", "practice", "pressure"];
+          const now = order.find((k) => k !== "warmup" && !done[k]);
+          const state = Object.fromEntries((["warmup", "practice", "pressure", "course"] as ShapeStep[]).map((k) =>
+            [k, done[k] ? "done" : k === now ? "now" : "todo"])) as Record<ShapeStep, StepState>;
+          return (
+            <ShapeStrip state={state} hideCourse={!hasCourse} onGo={(k) => {
+              const el = k === "practice" ? document.querySelector(`[data-block="${steps[0]?.id}"]`)
+                : document.getElementById(`shape-${k}`);
+              if (k === "practice" && steps[0]) setOpenId(steps[0].id);
+              el?.scrollIntoView({ block: "start", behavior: "smooth" });
+            }} />
+          );
+        })()}
+
+        {split?.shifted && !editMode && (
+          <p className="split-note">
+            <Icon name="insights" size={15} />
+            <span>Ball counts follow your rounds: more {split.rows.filter((r) => r.share > r.base).map((r) => r.area).join(" and ")}, less {split.rows.filter((r) => r.share < r.base).map((r) => r.area).join(" and ")}.</span>
+          </p>
         )}
 
         {!isQuick && (
@@ -1992,6 +2060,23 @@ function SessionScreen({
           );
         })}
         </div>
+
+        <PressureBlock
+          options={steps.map((st) => ({
+            area: st.area, name: st.name, goodLabel: st.outcomes[0].label,
+            made: countIn(live.strips[st.area], st.outcomes[0].key), of: live.strips[st.area].length,
+          }))}
+          suggested={pressureArea}
+          value={live.pressure}
+          onChange={(p) => set({ pressure: p })}
+        />
+
+        {hasCourse && (
+          <CourseBlock
+            marks={live.course ?? Array.from({ length: COURSE_SHOTS }, () => null)}
+            onChange={(m) => set({ course: m })}
+          />
+        )}
 
         <div className="grp session-finish" style={{ paddingTop: 8 }}>
           <div className="label-row"><Icon name="event" size={16} />Session date</div>

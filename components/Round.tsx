@@ -8,7 +8,8 @@ import {
   leakReport, practiceNoun, LeakCategory, PUTTS_GIR_MIN,
   approachBreakdown, ApproachReport, LeakReport,
 } from "@/lib/round";
-import { BANDS, BAND_ORDER, BENCHMARK_SOURCE, type BandKey } from "@/lib/benchmarks";
+import { BANDS, BAND_ORDER, BENCHMARK_SOURCE, savedBand, saveBand, type BandKey } from "@/lib/benchmarks";
+import { practiceSplit, type PracticeSplit } from "@/lib/practiceSplit";
 import { holeStrategy } from "@/lib/course";
 import { COURSES, CoursePreset, findCourse, holesForPreset } from "@/lib/courses";
 import { shareCard } from "@/lib/shareCard";
@@ -1115,8 +1116,6 @@ export function RoundSummary({
 // ---------------------------------------------------------------------------
 // "Where you're losing shots" — leak diagnostic across saved rounds
 
-const BAND_KEY = "leakBand";
-
 const DIR_ICON = { improving: "trending_up", slipping: "trending_down", flat: "trending_flat" } as const;
 
 // value/benchmark positions on the 0-100 track for a category
@@ -1232,6 +1231,49 @@ function PuttingOther({ report }: { report: LeakReport }) {
   );
 }
 
+const AREA_LABEL: Record<AreaKey, string> = {
+  putting: "Putting", irons: "Irons", pitching: "Pitching", chipping: "Chipping", driving: "Driving",
+};
+
+const listWords = (xs: string[]) =>
+  xs.length <= 1 ? xs.join("") : `${xs.slice(0, -1).join(", ")} and ${xs[xs.length - 1]}`;
+
+// how practice sessions share their balls, moved toward the leaks above
+function SplitCard({ split }: { split: PracticeSplit }) {
+  return (
+    <section className="split" aria-labelledby="split-h">
+      <div className="split-h">
+        <h2 id="split-h">Your practice split</h2>
+        <span>{split.rows.reduce((n, r) => n + r.balls, 0)} balls a session</span>
+      </div>
+      <p className="split-read">
+        {split.shifted && split.leaks.length
+          ? `Sessions now give more balls to your ${listWords(split.leaks.map((l) => l.toLowerCase()))} leak${split.leaks.length > 1 ? "s" : ""}, taken from the areas holding up.`
+          : "No leak big enough to move it, so sessions use the standard split: most balls on the short game."}
+      </p>
+      {split.rows.map((r) => (
+        <div className={"split-row area-" + r.area} key={r.area}>
+          <span className="split-name">{AREA_LABEL[r.area]}</span>
+          <span className="split-track" aria-hidden>
+            <span className="split-fill" style={{ width: `${r.share * 2}%` }} />
+            <span className="split-base" style={{ left: `${r.base * 2}%` }} />
+          </span>
+          <span className="split-val num">
+            {r.share}%
+            {r.share !== r.base && (
+              <small className={r.share > r.base ? "up" : "down"}>
+                <Icon name={r.share > r.base ? "arrow_upward" : "arrow_downward"} size={12} />{Math.abs(r.share - r.base)}
+              </small>
+            )}
+          </span>
+          <span className="split-balls num">{r.balls} balls</span>
+        </div>
+      ))}
+      <p className="split-foot">The tick on each bar is the standard share. Bars are scaled so 50% fills them.</p>
+    </section>
+  );
+}
+
 function LeakCard({
   cat, rank, onPractice, approach, report,
 }: {
@@ -1316,16 +1358,11 @@ export function RoundDiagnostic({
 }) {
   // benchmark band: picked by the golfer, else the one nearest their scoring
   const [picked, setPicked] = useState<BandKey | null>(null);
-  useEffect(() => {
-    try {
-      const v = localStorage.getItem(BAND_KEY);
-      if (v && v in BANDS) setPicked(v as BandKey);
-    } catch { /* ignore */ }
-  }, []);
+  useEffect(() => { setPicked(savedBand()); }, []);
   const pick = (b: BandKey | null) => {
     tapFx();
     setPicked(b);
-    try { if (b) localStorage.setItem(BAND_KEY, b); else localStorage.removeItem(BAND_KEY); } catch { /* ignore */ }
+    saveBand(b);
   };
   const scoringBand = leakReport(rounds)?.scoringBand ?? null;
   const band: BandKey = picked ?? scoringBand ?? "ten";
@@ -1394,6 +1431,8 @@ export function RoundDiagnostic({
               <LeakCard key={c.key} cat={c} rank={i} onPractice={onPractice} report={report}
                         approach={c.key === "approach" ? approach : null} />
             ))}
+
+            <SplitCard split={practiceSplit(report)} />
 
             <RoundPatterns rounds={rounds} history={history} onPractice={onPractice} />
           </>

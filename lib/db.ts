@@ -31,6 +31,9 @@ export type SavedSession = {
   // v4 — optional per-area setup captured while logging (target distance / club)
   setup?: Partial<Record<keyof Strips, { dist?: number; club?: string }>>;
   startedAt?: number;         // v3 — when logging began, for session duration
+  // the two test blocks after the practice areas (lib/sessionShape.ts)
+  pressure?: { area: AreaKey; made: number; of: number; pass: number };
+  course?: { hit: number; of: number };
   createdAt: number;
   updatedAt: number;          // last local write — drives last-write-wins on sync
   deleted?: boolean;          // soft delete so removals propagate to the server
@@ -162,6 +165,7 @@ export const isAdhoc = (s: { weekId: string }) => s.weekId === ADHOC;
 // A drill swapped in from the Library for a given area — held in meta ("drillOverrides"),
 // applied to the current/next session's focus drill. Not synced (a local preference).
 export type AreaKey = "driving" | "irons" | "chipping" | "pitching" | "putting";
+export const AREA_KEYS: AreaKey[] = ["driving", "irons", "chipping", "pitching", "putting"];
 export type DrillOverride = { name: string; how: string; video?: string };
 export type DrillOverrides = Partial<Record<AreaKey, DrillOverride>>;
 
@@ -506,6 +510,16 @@ export async function importBackup(text: string): Promise<ImportResult> {
         return Object.keys(out).length ? out : undefined;
       })() : undefined,
       startedAt: typeof r.startedAt === "number" && isFinite(r.startedAt) ? r.startedAt : undefined,
+      pressure: r.pressure && typeof r.pressure === "object" && AREA_KEYS.includes(r.pressure.area) ? {
+        area: r.pressure.area as AreaKey,
+        made: Math.min(10, cnt(r.pressure.made)),
+        of: Math.min(10, Math.max(cnt(r.pressure.of), cnt(r.pressure.made))),
+        pass: Math.max(1, Math.min(10, cnt(r.pressure.pass) || 6)),
+      } : undefined,
+      course: r.course && typeof r.course === "object" && cnt(r.course.of) > 0 ? {
+        hit: Math.min(cnt(r.course.hit), cnt(r.course.of), 18),
+        of: Math.min(cnt(r.course.of), 18),
+      } : undefined,
       createdAt: ts(r.createdAt),
       updatedAt: upd(r.updatedAt, r.createdAt),
       deleted: !!r.deleted,
@@ -741,4 +755,3 @@ export async function importBackup(text: string): Promise<ImportResult> {
   };
 }
 
-const AREA_KEYS: AreaKey[] = ["driving", "irons", "chipping", "pitching", "putting"];

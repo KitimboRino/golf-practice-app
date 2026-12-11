@@ -6,6 +6,9 @@ import { solidPct } from "@/lib/stats";
 import { sessionBalls, sessionMinutes } from "@/lib/verdict";
 import { shareCard } from "@/lib/shareCard";
 import { Icon } from "./Icon";
+import { pressurePassed } from "@/lib/sessionShape";
+
+const AREA_NAME = { driving: "Driving", irons: "Irons", chipping: "Chipping", pitching: "Pitching", putting: "Putting" } as const;
 import { useToast } from "./Toast";
 
 const wkNum = (id: string) => id.replace(/[^0-9]/g, "") || "0";
@@ -77,6 +80,8 @@ export function SessionReceipt({
       ...(planComplete ? [`Finished the ${levelLabel ?? ""} plan — ${planBalls} balls hit`] : []),
       `${headCap[0].toUpperCase() + headCap.slice(1)} ${solidNow}%${delta !== null ? ` (${delta >= 0 ? "+" : ""}${delta})` : ""}`,
       ...rows.map((r) => `${r.label}${r.note ? ` (${r.note})` : ""}: ${r.made} of ${r.of}`),
+      ...(session.pressure ? [`Pressure · ${AREA_NAME[session.pressure.area].toLowerCase()}: ${session.pressure.made} of ${session.pressure.of} (pass ${session.pressure.pass})`] : []),
+      ...(session.course ? [`Range round: ${session.course.hit} of ${session.course.of} on target`] : []),
     ].join("\n");
     const outcome = await shareCard(
       {
@@ -153,6 +158,27 @@ export function SessionReceipt({
           </section>
         ))}
       </div>
+
+      {(session.pressure || session.course) && (
+        <div className="receipt-tests">
+          {session.pressure && (
+            <div className="receipt-test">
+              <span className="kicker">Pressure · {AREA_NAME[session.pressure.area]}</span>
+              <b className="num">{session.pressure.made}<small>/{session.pressure.of}</small></b>
+              <span className={"receipt-test-v " + (pressurePassed(session.pressure) ? "pass" : "fail")}>
+                {session.pressure.of < 10 ? "Set not finished" : pressurePassed(session.pressure) ? `Passed · ${session.pressure.pass} needed` : `${session.pressure.pass} needed`}
+              </span>
+            </div>
+          )}
+          {session.course && (
+            <div className="receipt-test">
+              <span className="kicker">Range round</span>
+              <b className="num">{session.course.hit}<small>/{session.course.of}</small></b>
+              <span className="receipt-test-v">on target</span>
+            </div>
+          )}
+        </div>
+      )}
 
       {session.notes.trim() && (
         <div className="receipt-note">
