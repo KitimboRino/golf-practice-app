@@ -2,6 +2,7 @@ import { SavedSession, SavedRound, AreaKey, countIn } from "./db";
 import { areaCounts, distOf, pool, rateChange, sameDistance, type Pooled } from "./stats";
 import { detectFaults } from "./faults";
 import { leakReport } from "./round";
+import type { BandKey } from "./benchmarks";
 
 // ---- per-area success rate ----------------------------------------------------
 
@@ -146,8 +147,12 @@ export type OneThing = { title: string; body: string; source: string };
 // session, what that session showed. Leading with the leak forever (as this
 // did) left the card saying the same thing for weeks while the range told a
 // different story. When the session leads, the leak still gets one line.
-export function todaysOneThing(history: SavedSession[], rounds: SavedRound[], plannedMiss?: string): OneThing | null {
-  const leak = leakReport(rounds);
+// `band` is the benchmark the losing-shots report compares against, so this
+// card and that report name the same leak.
+export function todaysOneThing(
+  history: SavedSession[], rounds: SavedRound[], plannedMiss?: string, band: BandKey | null = null,
+): OneThing | null {
+  const leak = leakReport(rounds, band);
   const lastRoundAt = Math.max(0, ...rounds.map((r) => r.createdAt));
   const lastSessionAt = Math.max(0, ...history.map((s) => s.createdAt));
   const leakTop = leak?.worstKey ? leak.categories.find((c) => c.key === leak.worstKey)! : null;
