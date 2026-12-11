@@ -13,7 +13,9 @@ import { Icon } from "./Icon";
 
 // "This week" on the home screen: the golfer's weekly template (rounds,
 // practice, gym) against what's been logged since Monday.
-export function WeekCard({ sessions, rounds }: { sessions: { date: string }[]; rounds: { date: string }[] }) {
+export function WeekCard({ sessions, rounds, games = [] }: {
+  sessions: { date: string }[]; rounds: { date: string }[]; games?: { date: string }[];
+}) {
   const [tpl, setTpl] = useState<WeekTemplate | null>(null);
   const [gym, setGym] = useState<string[]>([]);
   const [loaded, setLoaded] = useState(false);
@@ -119,7 +121,7 @@ export function WeekCard({ sessions, rounds }: { sessions: { date: string }[]; r
     );
   }
 
-  const p = weekProgress(tpl, { sessions, rounds, gym });
+  const p = weekProgress(tpl, { sessions, rounds, gym, games });
 
   return (
     <section className={"wk" + (p.allDone ? " all" : "")} aria-label="This week">

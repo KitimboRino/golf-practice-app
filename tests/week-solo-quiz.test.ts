@@ -43,6 +43,15 @@ describe("weekly template", () => {
     expect(weekLine(sat)).toMatch(/Double up or drop one/);
   });
 
+  it("counts a day of practice games as one session, unless a range session covers it", () => {
+    const p = weekProgress({ rounds: 0, practice: 3, gym: 0 }, {
+      rounds: [], gym: [],
+      sessions: [{ date: "2025-12-08" }],
+      games: [{ date: "2025-12-08" }, { date: "2025-12-09" }, { date: "2025-12-09" }, { date: "2025-12-01" }],
+    }, WED);
+    expect(p.practice).toEqual({ done: 2, of: 3 });
+  });
+
   it("logs and undoes today's gym session", () => {
     const log = addGym(["2025-12-01"], "2025-12-10");
     expect(log).toEqual(["2025-12-01", "2025-12-10"]);

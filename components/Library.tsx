@@ -60,9 +60,10 @@ const FAULT_CUES: Record<string, RegExp> = {
 };
 
 export function Library({
-  onBack, plannedMiss = "", overrides = {}, onSwap, focusFault = null, onOpenGame,
+  onBack, plannedMiss = "", overrides = {}, onSwap, focusFault = null, onOpenGame, onOpenWedges,
 }: {
   onOpenGame?: (gameId: string) => void; // a scored drill for this area, in Games
+  onOpenWedges?: () => void;              // the wedge matrix, linked from pitching
   onBack?: () => void;
   history?: import("@/lib/db").SavedSession[];
   plannedMiss?: string;
@@ -177,6 +178,13 @@ export function Library({
                     ))}
                   </div>
                 </div>
+              )}
+              {ak === "pitching" && onOpenWedges && !q.trim() && (
+                <button className="lib-wedges" onClick={onOpenWedges}>
+                  <Icon name="straighten" size={18} />
+                  <span><b>Wedge matrix</b><small>Your carry for each wedge at ¼, ½, ¾ and full</small></span>
+                  <Icon name="chevron_right" size={18} />
+                </button>
               )}
               {group.drills.map((d) => {
                 const active = ak ? overrides[ak]?.name === d.name : false;

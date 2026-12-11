@@ -55,7 +55,8 @@ const PlanReport = dynamic(() => SCREENS.report().then((m) => m.PlanReport));
 import { LiveRound, leakReport } from "@/lib/round";
 import { savedBand } from "@/lib/benchmarks";
 import { bandForIndex, type CourseRatings } from "@/lib/handicap";
-import { QUIZ_KEY, quizLeads, quizReport, sanitizeQuiz, type QuizAnswers } from "@/lib/shotQuiz";
+import { QUIZ_KEY, quizDone, quizLeads, quizReport, sanitizeQuiz, type QuizAnswers } from "@/lib/shotQuiz";
+const QUIZ_CARD_KEY = "quizCardDismissed";
 import { WeekCard } from "@/components/WeekCard";
 import { practiceSplit, splitTargets, type PracticeSplit } from "@/lib/practiceSplit";
 import { courseMarks, courseResult, COURSE_SHOTS, PRESSURE_BALLS, type CourseMark, type ShapeStep } from "@/lib/sessionShape";
@@ -1099,6 +1100,7 @@ export default function Page() {
       <main id="main" className="tabview" tabIndex={-1} key={tab}>
         {tab === "home" && (
           <Home week={week} cursor={safe} setCursor={setCursor} history={history} name={name}
+                quiz={quiz} games={games}
                 activePlan={activePlan} demo={demo} onLeaveDemo={leaveDemo}
                 onEditName={() => setTab("welcome")}
                 oneThing={todaysOneThing(history, rounds, plannedMiss)} monthCount={sessionsThisMonth(history)}
@@ -1239,6 +1241,7 @@ function More({
   // a game opened from the drill library returns there
   const [gameId, setGameId] = useState<string | null>(null);
   const [gameFrom, setGameFrom] = useState<"menu" | "library">("menu");
+  const [wedgesFrom, setWedgesFrom] = useState<"menu" | "library">("menu");
   useEffect(() => { window.scrollTo(0, 0); }, [view]);
   const [libFocus, setLibFocus] = useState<import("@/lib/faults").Fault | null>(null);
   if (view === "level")
@@ -1255,7 +1258,8 @@ function More({
       <Library onBack={() => { setLibFocus(null); setView("menu"); }}
                history={history} plannedMiss={plannedMiss}
                overrides={overrides} onSwap={onSwap} focusFault={libFocus}
-               onOpenGame={(id) => { setGameId(id); setGameFrom("library"); setView("games"); }} />
+               onOpenGame={(id) => { setGameId(id); setGameFrom("library"); setView("games"); }}
+               onOpenWedges={() => { setWedgesFrom("library"); setView("wedges"); }} />
     );
   if (view === "fixes")
     return (
@@ -1264,7 +1268,7 @@ function More({
              onBrowseDrills={(f) => { setLibFocus(f); setView("library"); }} />
     );
   if (view === "swing") return <SwingCheck onBack={() => setView("menu")} />;
-  if (view === "wedges") return <WedgeMatrix onBack={() => setView("menu")} />;
+  if (view === "wedges") return <WedgeMatrix onBack={() => setView(wedgesFrom)} />;
   return (
     <>
       <header className="hdr">
@@ -1332,7 +1336,7 @@ function More({
             <span className="more-txt"><b>Drill library</b><span>Alternate drills for every practice area</span></span>
             <Icon name="chevron_right" size={20} color="var(--icon-muted)" />
           </button>
-          <button className="more-row" onClick={() => setView("wedges")}>
+          <button className="more-row" onClick={() => { setWedgesFrom("menu"); setView("wedges"); }}>
             <span className="more-ic"><Icon name="straighten" size={22} color="var(--green)" /></span>
             <span className="more-txt"><b>Wedge matrix</b><span>Carry for each wedge at ¼, ½, ¾ and full</span></span>
             <Icon name="chevron_right" size={20} color="var(--icon-muted)" />
@@ -1442,7 +1446,10 @@ function Home({
   week, cursor, setCursor, history, rounds, name, onEditName, oneThing, monthCount,
   activePlan, onStart, onQuick, draftLabel, draftHere, onResume, nudgeDismissedAt, onDismissNudge,
   demo, onLeaveDemo, backupDue, unsavedText, onBackup, onSnoozeBackup, pitchName, overrides, onOpenRoundReport,
+  quiz, games,
 }: {
+  quiz: QuizAnswers | null;
+  games: { date: string }[];
   backupDue: boolean;
   unsavedText: string;
   onBackup: () => void;
@@ -1511,7 +1518,16 @@ function Home({
   const showNudge =
     !firstRun && !demo && !showResumeBanner && !!lastSession &&
     daysSinceLast !== null && daysSinceLast >= 5 && nudgeDismissedAt !== lastSession.date;
-  const leak = rounds.length ? leakReport(rounds) : null;
+  // before real rounds are in, the quiz answers stand in for them
+  const quizLed = quizLeads(rounds.length, quiz);
+  const leak = quizLed ? quizReport(quiz) : rounds.length ? leakReport(rounds) : null;
+  const [quizCardGone, setQuizCardGone] = useState(true);
+  useEffect(() => { try { setQuizCardGone(localStorage.getItem(QUIZ_CARD_KEY) === "1"); } catch { /* ignore */ } }, []);
+  const dismissQuizCard = () => {
+    setQuizCardGone(true);
+    try { localStorage.setItem(QUIZ_CARD_KEY, "1"); } catch { /* ignore */ }
+  };
+  const askQuiz = !firstRun && !rounds.length && !quizDone(quiz) && !quizCardGone;
   const leakTop = leak?.worstKey ? leak.categories.find((c) => c.key === leak.worstKey) ?? null : null;
 
   // today's bands: the session's drills, any library swaps, only the venue's areas
@@ -1534,7 +1550,8 @@ function Home({
     showResumeBanner ? { key: "resume", icon: "pending_actions", tone: "warn", title: `Unfinished · ${draftLabel}`, sub: "Pick up where you left off", action: onResume, actionLabel: "Resume" }
     : showNudge && lastSession ? { key: "nudge", icon: "event_busy", title: `${daysSinceLast} days since your last session`, sub: "Today's session is ready below", dismiss: () => onDismissNudge(lastSession.date), dismissLabel: "Dismiss reminder" }
     : backupDue ? { key: "backup", icon: "download", tone: "warn", title: `${unsavedText} only live on this phone`, sub: "Save a backup to Files or iCloud", action: onBackup, actionLabel: "Back up", dismiss: onSnoozeBackup, dismissLabel: "Not now, remind me next week" }
-    : leakTop ? { key: "leak", icon: "insights", tone: "info", title: `${leakTop.label} is your biggest leak`, sub: `From your ${leak!.rounds === 1 ? "round" : `last ${leak!.rounds} rounds`} · see why`, action: onOpenRoundReport }
+    : leakTop ? { key: "leak", icon: "insights", tone: "info", title: `${leakTop.label} is your biggest leak`, sub: leak!.estimate ? "From your answers · see why" : `From your ${leak!.rounds === 1 ? "round" : `last ${leak!.rounds} rounds`} · see why`, action: onOpenRoundReport }
+    : askQuiz ? { key: "quiz", icon: "troubleshoot", tone: "info", title: "Where are you losing shots?", sub: "Six quick questions for a first read", action: onOpenRoundReport, dismiss: dismissQuizCard, dismissLabel: "Not now" }
     : null;
 
   return (
@@ -1649,7 +1666,7 @@ function Home({
         )}
       </section>
 
-      {!firstRun && <WeekCard sessions={history} rounds={rounds} />}
+      {!firstRun && <WeekCard sessions={history} rounds={rounds} games={games} />}
 
       {card && (
         <div className={"home-card" + (card.tone ? ` ${card.tone}` : "")}>

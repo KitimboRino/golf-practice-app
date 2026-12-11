@@ -43,14 +43,17 @@ export type WeekProgress = Record<WeekPart, { done: number; of: number }> & { da
 
 export function weekProgress(
   t: WeekTemplate,
-  logged: { sessions: { date: string }[]; rounds: { date: string }[]; gym: string[] },
+  logged: { sessions: { date: string }[]; rounds: { date: string }[]; gym: string[]; games?: { date: string }[] },
   now: Date = new Date(),
 ): WeekProgress {
   const days = new Set(weekDates(now));
   const count = (xs: { date: string }[]) => xs.filter((x) => days.has(x.date)).length;
+  // a day of practice games with no range session logged counts as one session
+  const sessionDays = new Set(logged.sessions.map((x) => x.date));
+  const gameOnlyDays = new Set((logged.games ?? []).map((g) => g.date).filter((d) => days.has(d) && !sessionDays.has(d)));
   const p = {
     rounds: { done: count(logged.rounds), of: t.rounds },
-    practice: { done: count(logged.sessions), of: t.practice },
+    practice: { done: count(logged.sessions) + gameOnlyDays.size, of: t.practice },
     gym: { done: logged.gym.filter((d) => days.has(d)).length, of: t.gym },
   };
   const daysLeft = 6 - ((now.getDay() + 6) % 7); // after today: 0 on Sunday
