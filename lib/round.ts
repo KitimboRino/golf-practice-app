@@ -1,4 +1,5 @@
-import { RoundHole, SavedRound, AreaKey, emptyHole } from "./db";
+import { RoundHole, SavedRound, AreaKey, emptyHole, type Proximity } from "./db";
+import { BANDS, bandForScoring, type BandKey } from "./benchmarks";
 
 // A fresh set of hole records, all par 4 by default.
 export function freshHoles(count: 9 | 18): RoundHole[] {
@@ -31,6 +32,11 @@ export type RoundStats = {
   scrambleMade: number;
   scrambleOf: number;
   threePutts: number;
+  puttsGir: number;            // putts on greens hit in regulation
+  puttsGirOf: number;          // greens hit with a putt count entered
+  puttsPerGir: number | null;  // null until a green hit has putts logged
+  prox: Record<Proximity, number>; // first-putt distance on greens hit
+  proxOf: number;              // greens hit with a distance answered
   holesLogged: number;
 };
 
@@ -56,6 +62,13 @@ export function roundStats(holes: RoundHole[]): RoundStats {
   const scrambleMade = scrHoles.filter((h) => h.upAndDown === true).length;
 
   const threePutts = puttHoles.filter((h) => (h.putts as number) >= 3).length;
+
+  // putting off greens hit isolates the putter from the chip that preceded it
+  const girPutts = puttHoles.filter((h) => h.gir === true);
+  const puttsGir = girPutts.reduce((n, h) => n + (h.putts as number), 0);
+  const proxHoles = holes.filter((h) => h.gir === true && h.proximity);
+  const prox: Record<Proximity, number> = { in10: 0, "10to30": 0, out30: 0 };
+  proxHoles.forEach((h) => { prox[h.proximity as Proximity]++; });
 
   return {
     strokes,
@@ -85,6 +98,11 @@ export function roundStats(holes: RoundHole[]): RoundStats {
     scrambleMade,
     scrambleOf: scrHoles.length,
     threePutts,
+    puttsGir,
+    puttsGirOf: girPutts.length,
+    puttsPerGir: girPutts.length ? Math.round((puttsGir / girPutts.length) * 100) / 100 : null,
+    prox,
+    proxOf: proxHoles.length,
     holesLogged: holes.length,
   };
 }
@@ -163,6 +181,7 @@ export type LeakStatus = "below" | "around" | "above" | "na";
 export type LeakCategory = {
   key: LeakKey;
   label: string;
+  noun: string;                  // how the stat reads after its value ("greens hit")
   areas: AreaKey[];
   measurable: boolean;
   value: number | null;          // pooled stat value (% or putts/hole)
@@ -180,10 +199,45 @@ export type LeakCategory = {
 export type LeakReport = {
   rounds: number;
   holes: number;
+  band: BandKey | null;          // the benchmark band used (null = the flat defaults)
+  puttingBasis: "gir" | "hole";  // what the putting verdict is read from
+  puttsPerHole: number | null;   // pooled across rounds
+  scoringBand: BandKey | null;   // the band nearest this golfer's scoring
+  puttsPerGir: number | null;    // pooled across rounds
+  puttsGirOf: number;
+  prox: Record<Proximity, number>; // pooled first-putt distances on greens hit
+  proxOf: number;
   hasTrend: boolean;
   categories: LeakCategory[];    // ranked, biggest leak first
   worstKey: LeakKey | null;      // the top leak, if any category is "below"
 };
+
+/** The numbers one report is scored against: the flat defaults or a band. */
+type Bench = { target: Record<LeakKey, number>; threePuttPer18: number };
+
+const DEFAULT_BENCH: Bench = {
+  target: {
+    driving: LEAK_BENCHMARK.driving.target,
+    approach: LEAK_BENCHMARK.approach.target,
+    shortGame: LEAK_BENCHMARK.shortGame.target,
+    putting: LEAK_BENCHMARK.putting.target,
+  },
+  threePuttPer18: THREE_PUTT_BENCHMARK,
+};
+
+export function benchFor(band: BandKey | null): Bench {
+  if (!band) return DEFAULT_BENCH;
+  const b = BANDS[band];
+  return {
+    target: {
+      driving: b.fir,
+      approach: b.gir,
+      shortGame: b.scramble,
+      putting: Math.round((b.puttsPerRound / 18) * 100) / 100,
+    },
+    threePuttPer18: Math.round(b.threePuttPct * 0.18 * 10) / 10,
+  };
+}
 
 const mean = (xs: number[]) => xs.reduce((a, x) => a + x, 0) / (xs.length || 1);
 const round1 = (n: number) => Math.round(n * 10) / 10;
@@ -203,7 +257,7 @@ function trendDir(series: number[], lowerIsBetter: boolean): LeakCategory["trend
 const costText = (n: number) =>
   n >= 1 ? `~${Math.round(n)} shot${Math.round(n) === 1 ? "" : "s"} a round` : "under a shot a round";
 
-function readFor(c: LeakCategory, isTop: boolean): string {
+function readFor(c: LeakCategory, isTop: boolean, threePutts: number): string {
   const v = c.valueText, t = c.targetText;
   if (c.status === "na") {
     return c.key === "shortGame"
@@ -211,10 +265,10 @@ function readFor(c: LeakCategory, isTop: boolean): string {
       : `Not enough data to read your ${c.label.toLowerCase()} yet.`;
   }
   if (c.status === "above") {
-    return `${c.label} is a strength — ${v} ${LEAK_BENCHMARK[c.key].noun} against a ${t} mark. Nothing to chase here.`;
+    return `${c.label} is a strength — ${v} ${c.noun} against a ${t} mark. Nothing to chase here.`;
   }
   if (c.status === "around") {
-    return `${c.label} is about standard for the level — ${v} ${LEAK_BENCHMARK[c.key].noun} versus ${t}.`;
+    return `${c.label} is about standard for the level — ${v} ${c.noun} versus ${t}.`;
   }
   const head = isTop ? "is your biggest leak" : "is costing you shots";
   const shots = costText(c.costPerRound);
@@ -226,7 +280,7 @@ function readFor(c: LeakCategory, isTop: boolean): string {
     case "shortGame":
       return `Your short game ${head} — up and down just ${v} of the time against a ${t} target, ${shots}.`;
     case "putting":
-      return `Your putting ${head} — ${c.detail}, against a ${t} mark and ${THREE_PUTT_BENCHMARK} three-putts. ${shots[0].toUpperCase()}${shots.slice(1)}.`;
+      return `Your putting ${head} — ${c.detail}, against a ${t} mark and ${threePutts} three-putts. ${shots[0].toUpperCase()}${shots.slice(1)}.`;
     default:
       return `Your ${c.label.toLowerCase()} ${head}, ${shots}.`;
   }
@@ -237,11 +291,12 @@ function pctCategory(
   value: number | null,
   detail: string,
   series: number[],
+  bench: Bench,
 ): LeakCategory {
-  const b = LEAK_BENCHMARK[key];
+  const b = { ...LEAK_BENCHMARK[key], target: bench.target[key] };
   const rate = LEAK_SHOT_RATE[key];
   const c: LeakCategory = {
-    key, label: b.label, areas: b.areas,
+    key, label: b.label, noun: b.noun, areas: b.areas,
     measurable: value !== null,
     value,
     valueText: value === null ? "—" : `${Math.round(value)}%`,
@@ -263,21 +318,34 @@ function pctCategory(
   return c;
 }
 
+/** Putting read off greens hit: putts per green in regulation against the
+ *  band's figure. Each extra putt per green hit costs a shot on every green
+ *  hit, so the cost scales with how many greens the golfer actually hits. */
+type GirPutting = { target: number; greensPer18: number };
+
+/** Greens hit (with putts logged) needed before putts per green hit takes
+ *  over the putting verdict from putts per hole. */
+export const PUTTS_GIR_MIN = 6;
+
 function puttCategory(
   pph: number | null,
   threePuttPer18: number,
   detail: string,
   series: number[],
+  bench: Bench,
+  gir: GirPutting | null = null,
 ): LeakCategory {
-  const b = LEAK_BENCHMARK.putting;
+  const b = gir
+    ? { ...LEAK_BENCHMARK.putting, noun: "putts per green hit", target: gir.target }
+    : { ...LEAK_BENCHMARK.putting, target: bench.target.putting };
   const rate = LEAK_SHOT_RATE.putting;
   const c: LeakCategory = {
-    key: "putting", label: b.label, areas: b.areas,
+    key: "putting", label: b.label, noun: b.noun, areas: b.areas,
     measurable: pph !== null,
     value: pph,
-    valueText: pph === null ? "—" : pph.toFixed(1),
+    valueText: pph === null ? "—" : pph.toFixed(2),
     target: b.target,
-    targetText: b.target.toFixed(1),
+    targetText: b.target.toFixed(2),
     status: "na",
     costPerRound: 0,
     read: "",
@@ -287,15 +355,15 @@ function puttCategory(
   };
   if (pph === null) return c;
   const pphGap = pph - b.target;
-  const tpGap = threePuttPer18 - THREE_PUTT_BENCHMARK;
+  const tpGap = threePuttPer18 - bench.threePuttPer18;
   c.status =
     pphGap > LEAK_MARGIN.pph || tpGap > 1 ? "below" :
     pphGap < -LEAK_MARGIN.pph ? "above" : "around";
   if (c.status === "below") {
-    c.costPerRound = round1(
-      (Math.max(0, pphGap) / rate.per) * rate.shots +
-      Math.max(0, tpGap) * THREE_PUTT_SHOT_RATE,
-    );
+    const puttCost = gir
+      ? Math.max(0, pphGap) * gir.greensPer18
+      : (Math.max(0, pphGap) / rate.per) * rate.shots;
+    c.costPerRound = round1(puttCost + Math.max(0, tpGap) * THREE_PUTT_SHOT_RATE);
   }
   return c;
 }
@@ -303,10 +371,11 @@ function puttCategory(
 /** Diagnose where a player is leaking shots across their saved rounds.
  *  Pooled (sample-weighted) stats drive the headline; per-round series drive
  *  the trend. Returns null if there's nothing loggable to work with. */
-export function leakReport(rounds: SavedRound[]): LeakReport | null {
+export function leakReport(rounds: SavedRound[], band: BandKey | null = null): LeakReport | null {
   const usable = rounds.filter((r) => r.holeData.length > 0);
   if (!usable.length) return null;
 
+  const bench = benchFor(band);
   const per = usable.map((r) => roundStats(r.holeData));
   const total = (fn: (s: RoundStats) => number) => per.reduce((n, s) => n + fn(s), 0);
 
@@ -317,6 +386,12 @@ export function leakReport(rounds: SavedRound[]): LeakReport | null {
   const puttsTot = total((s) => s.putts);
   const puttsOf = total((s) => s.puttsOf);
   const threePuttTot = total((s) => s.threePutts);
+  const puttsGir = total((s) => s.puttsGir), puttsGirOf = total((s) => s.puttsGirOf);
+  const prox: Record<Proximity, number> = {
+    in10: total((s) => s.prox.in10), "10to30": total((s) => s.prox["10to30"]), out30: total((s) => s.prox.out30),
+  };
+  const scoredHoles = total((s) => s.scoredHoles);
+  const overPer18 = scoredHoles >= 9 ? (total((s) => s.toPar) / scoredHoles) * 18 : null;
 
   const firPct = firOf ? (firMade / firOf) * 100 : null;
   const girPct = girOf ? (girMade / girOf) * 100 : null;
@@ -329,18 +404,27 @@ export function leakReport(rounds: SavedRound[]): LeakReport | null {
   const girSeries = per.map((s) => s.girPct).filter((x): x is number => x !== null);
   const scrSeries = per.map((s) => s.scramblePct).filter((x): x is number => x !== null);
   const pphSeries = per.map((s) => s.puttsPerHole).filter((x): x is number => x !== null);
+  const ppg = puttsGirOf ? puttsGir / puttsGirOf : null;
+  const ppgSeries = per.map((s) => s.puttsPerGir).filter((x): x is number => x !== null);
+  // with a band and enough greens hit, read putting off greens hit: putts a
+  // hole flatters a good chipper, since a chip to a foot is a one-putt
+  const girPutting: GirPutting | null = band && ppg !== null && puttsGirOf >= PUTTS_GIR_MIN && girOf
+    ? { target: BANDS[band].puttsPerGir, greensPer18: (girMade / girOf) * 18 }
+    : null;
 
   const cats: LeakCategory[] = [
-    pctCategory("driving", firPct, `${firMade} of ${firOf} fairways`, firSeries),
-    pctCategory("approach", girPct, `${girMade} of ${girOf} greens`, girSeries),
-    pctCategory("shortGame", scrPct, `${scrMade} of ${scrOf} scrambles saved`, scrSeries),
+    pctCategory("driving", firPct, `${firMade} of ${firOf} fairways`, firSeries, bench),
+    pctCategory("approach", girPct, `${girMade} of ${girOf} greens`, girSeries, bench),
+    pctCategory("shortGame", scrPct, `${scrMade} of ${scrOf} scrambles saved`, scrSeries, bench),
     puttCategory(
-      pph,
+      girPutting ? ppg : pph,
       threePuttPer18,
       pph === null
         ? "no putts logged yet"
-        : `${pph.toFixed(1)} putts a hole and ${round1(threePuttPerRound)} three-putts a round`,
-      pphSeries,
+        : `${(girPutting ? ppg! : pph).toFixed(2)} ${girPutting ? "putts per green hit" : "putts a hole"} and ${round1(threePuttPerRound)} three-putts a round`,
+      girPutting ? ppgSeries : pphSeries,
+      bench,
+      girPutting,
     ),
   ];
 
@@ -354,13 +438,21 @@ export function leakReport(rounds: SavedRound[]): LeakReport | null {
     belowBy(b) - belowBy(a),
   );
 
-  cats.forEach((c, i) => { c.read = readFor(c, i === 0); });
+  cats.forEach((c, i) => { c.read = readFor(c, i === 0, bench.threePuttPer18); });
 
   const worst = cats.find((c) => c.status === "below") ?? null;
 
   return {
     rounds: usable.length,
     holes,
+    band,
+    puttingBasis: girPutting ? "gir" : "hole",
+    puttsPerHole: pph === null ? null : Math.round(pph * 100) / 100,
+    scoringBand: bandForScoring(overPer18),
+    puttsPerGir: puttsGirOf ? Math.round((puttsGir / puttsGirOf) * 100) / 100 : null,
+    puttsGirOf,
+    prox,
+    proxOf: prox.in10 + prox["10to30"] + prox.out30,
     hasTrend: usable.length >= 2,
     categories: cats,
     worstKey: worst ? worst.key : null,

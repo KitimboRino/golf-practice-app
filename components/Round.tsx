@@ -1,13 +1,14 @@
 "use client";
 
 import { useEffect, useState } from "react";
-import { RoundHole, SavedRound, SavedSession, AreaKey } from "@/lib/db";
+import { RoundHole, SavedRound, SavedSession, AreaKey, PROXIMITIES, PROXIMITY_LABEL, type Proximity } from "@/lib/db";
 import { scoringByPar, blowUps, teeMissSide, fairwaysByTeeClub, frontBack, holeHistory, HoleHistory } from "@/lib/roundPatterns";
 import {
   LiveRound, RoundStats, freshHoles, roundStats, roundLabel,
-  leakReport, practiceNoun, LeakCategory, LEAK_BENCHMARK,
-  approachBreakdown, ApproachReport,
+  leakReport, practiceNoun, LeakCategory, PUTTS_GIR_MIN,
+  approachBreakdown, ApproachReport, LeakReport,
 } from "@/lib/round";
+import { BANDS, BAND_ORDER, BENCHMARK_SOURCE, type BandKey } from "@/lib/benchmarks";
 import { holeStrategy } from "@/lib/course";
 import { COURSES, CoursePreset, findCourse, holesForPreset } from "@/lib/courses";
 import { shareCard } from "@/lib/shareCard";
@@ -486,8 +487,9 @@ function RoundPlay({
   };
   const setGir = (gir: boolean) => {
     tapFx();
-    // green hit → up-and-down is N/A; green missed → leave it unanswered
-    setHole({ gir, upAndDown: gir ? null : h.upAndDown });
+    // green hit → up-and-down is N/A; green missed → leave it unanswered,
+    // and a first-putt distance only belongs to a green that was hit
+    setHole({ gir, upAndDown: gir ? null : h.upAndDown, proximity: gir ? h.proximity : undefined });
   };
   const setPutts = (d: number) => {
     const v = Math.max(0, Math.min(8, (h.putts ?? 0) + d));
@@ -496,6 +498,8 @@ function RoundPlay({
     setHole({ putts: v });
   };
   const setUpDown = (v: boolean) => { tapFx(); setHole({ upAndDown: v }); };
+  // tapping the chosen distance again clears it: it's an optional extra
+  const setProx = (v: Proximity) => { tapFx(); setHole({ proximity: h.proximity === v ? undefined : v }); };
   const setPenalty = (d: number) => {
     const v = Math.max(0, Math.min(6, (h.penalties ?? 0) + d));
     if (v === (h.penalties ?? 0)) { bumpFx(); return; }
@@ -671,6 +675,17 @@ function RoundPlay({
             <Bin on={h.gir === false} label="Missed" tone="no" icon="close" onClick={() => setGir(false)} />
           </div>
         </div>
+
+        {h.gir === true && (
+          <div className="rgrp">
+            <div className="rgrp-lbl">First putt from</div>
+            <div className="rrow">
+              <Bin on={h.proximity === "in10"} label="10 ft" hint="or closer" tone="yes" icon="target" onClick={() => setProx("in10")} />
+              <Bin on={h.proximity === "10to30"} label="10–30" hint="feet" tone="yes" icon="adjust" onClick={() => setProx("10to30")} />
+              <Bin on={h.proximity === "out30"} label="30 ft +" hint="long putt" tone="yes" icon="straighten" onClick={() => setProx("out30")} />
+            </div>
+          </div>
+        )}
 
         {h.gir === false && (
           <div className="rgrp">
@@ -919,7 +934,8 @@ export function RoundSummary({
     {
       label: "Total putts",
       value: s.puttsOf ? `${s.putts}` : "—",
-      sub: s.puttsPerHole === null ? "not logged" : `${s.puttsPerHole} per hole`,
+      sub: s.puttsPerHole === null ? "not logged"
+        : `${s.puttsPerHole} per hole${s.puttsPerGir === null ? "" : ` · ${s.puttsPerGir.toFixed(1)} per green hit`}`,
     },
     {
       label: "Scrambling",
@@ -942,7 +958,8 @@ export function RoundSummary({
       s.scoredHoles ? `Score ${s.strokes} (${toParLabel(s.toPar)})${breakdown ? ` — ${breakdown}` : ""}` : null,
       `Fairways ${s.firPct === null ? "n/a" : s.firPct + "%"} (${s.firMade}/${s.firOf})`,
       `GIR ${s.girPct === null ? "n/a" : s.girPct + "%"} (${s.girMade}/${s.girOf})`,
-      `Putts ${s.putts} · ${s.puttsPerHole ?? "n/a"}/hole · ${s.threePutts} three-putt${s.threePutts === 1 ? "" : "s"}`,
+      `Putts ${s.putts} · ${s.puttsPerHole ?? "n/a"}/hole${s.puttsPerGir === null ? "" : ` · ${s.puttsPerGir.toFixed(1)}/green hit`} · ${s.threePutts} three-putt${s.threePutts === 1 ? "" : "s"}`,
+      s.proxOf ? `First putts ${PROXIMITIES.filter((k) => s.prox[k]).map((k) => `${s.prox[k]} ${PROXIMITY_LABEL[k].toLowerCase()}`).join(" · ")}` : null,
       `Scrambling ${s.scramblePct === null ? "n/a" : s.scramblePct + "%"}`,
       s.penalties > 0 ? `Penalties ${s.penalties}` : null,
     ].filter(Boolean).join("\n");
@@ -1023,6 +1040,7 @@ export function RoundSummary({
             <div className="tile-val num">{s.girPct === null ? "—" : `${s.girPct}%`}</div>
             <div className="tile-foot">
               <span className="tile-lbl">{s.girOf ? `${s.girMade} of ${s.girOf}` : "not logged"}</span>
+              {s.prox.in10 > 0 && <span className="delta">{s.prox.in10} inside 10 ft</span>}
             </div>
           </div>
 
@@ -1033,7 +1051,11 @@ export function RoundSummary({
             </div>
             <div className="tile-val num">{s.puttsOf ? s.putts : "—"}</div>
             <div className="tile-foot">
-              <span className="tile-lbl">{s.puttsPerHole === null ? "not logged" : `${s.puttsPerHole} per hole`}</span>
+              <span className="tile-lbl">
+                {s.puttsPerHole === null ? "not logged"
+                  : s.puttsPerGir === null ? `${s.puttsPerHole} per hole`
+                  : `${s.puttsPerGir.toFixed(1)} per green hit`}
+              </span>
               {s.threePutts > 0 && (
                 <span className="delta down">{s.threePutts} 3-putt{s.threePutts === 1 ? "" : "s"}</span>
               )}
@@ -1092,6 +1114,8 @@ export function RoundSummary({
 
 // ---------------------------------------------------------------------------
 // "Where you're losing shots" — leak diagnostic across saved rounds
+
+const BAND_KEY = "leakBand";
 
 const DIR_ICON = { improving: "trending_up", slipping: "trending_down", flat: "trending_flat" } as const;
 
@@ -1157,13 +1181,65 @@ function ApproachStrip({ report }: { report: ApproachReport }) {
   );
 }
 
+// first-putt distance on greens hit, under the Approach card: how close the
+// greens that were hit actually were. No published benchmark exists for this
+// split, so it's shown as the golfer's own spread only.
+const PROX_SHORT: Record<Proximity, string> = { in10: "<10 ft", "10to30": "10–30", out30: "30+ ft" };
+
+function ProximityStrip({ report }: { report: LeakReport }) {
+  if (report.proxOf < 3) return null;
+  const pct = (n: number) => Math.round((n / report.proxOf) * 100);
+  return (
+    <div className="leak-appr">
+      <div className="leak-appr-h">
+        <span>First putt on greens hit</span>
+        <span>{report.proxOf} green{report.proxOf === 1 ? "" : "s"}</span>
+      </div>
+      {PROXIMITIES.map((k: Proximity) => (
+        <div className="leak-appr-row" key={k}>
+          <span className="leak-appr-band num" aria-label={PROXIMITY_LABEL[k]}>{PROX_SHORT[k]}</span>
+          <span className="leak-appr-track">
+            <span className="leak-appr-fill" style={{ width: `${Math.max(3, pct(report.prox[k]))}%` }} />
+          </span>
+          <span className="leak-appr-val num">{pct(report.prox[k])}%</span>
+          <span className="leak-appr-of num">{report.prox[k]}</span>
+        </div>
+      ))}
+    </div>
+  );
+}
+
+// under the Putting card, the other putting number: putts a hole when the
+// verdict reads greens hit, or putts per green hit while there are too few
+// greens hit for it to carry the verdict
+function PuttingOther({ report }: { report: LeakReport }) {
+  const band = report.band ? BANDS[report.band] : null;
+  if (report.puttingBasis === "gir") {
+    if (report.puttsPerHole == null) return null;
+    return (
+      <p className="leak-appr-note">
+        Read from greens hit. Your {report.puttsPerHole.toFixed(2)} putts a hole counts chip-and-putt
+        saves too, so it makes putting look better than it is.
+      </p>
+    );
+  }
+  if (report.puttsPerGir == null || report.puttsGirOf < 3) return null;
+  return (
+    <p className="leak-appr-note">
+      {report.puttsPerGir.toFixed(2)} putts per green hit{band && <> (a {band.label.toLowerCase()} averages {band.puttsPerGir.toFixed(2)})</>},
+      from {report.puttsGirOf} greens. Once you&apos;ve logged {PUTTS_GIR_MIN} it takes over this card, as it reads the putter alone.
+    </p>
+  );
+}
+
 function LeakCard({
-  cat, rank, onPractice, approach,
+  cat, rank, onPractice, approach, report,
 }: {
   cat: LeakCategory;
   rank: number;
   onPractice: (areas: AreaKey[], focus: PracticeFocus) => void;
   approach?: ApproachReport | null;
+  report: LeakReport;
 }) {
   const g = barGeom(cat);
   const isTop = rank === 0 && cat.status === "below";
@@ -1190,8 +1266,8 @@ function LeakCard({
             <span className="leak-mark" style={{ left: `${g.markPct}%` }} />
           </div>
           <div className="leak-scale num">
-            <span>{cat.valueText} {LEAK_BENCHMARK[cat.key].noun}</span>
-            <span>benchmark {cat.targetText}</span>
+            <span>{cat.valueText} {cat.noun}</span>
+            <span>{report.band ? BANDS[report.band].label : "benchmark"} {cat.targetText}</span>
           </div>
         </>
       )}
@@ -1199,6 +1275,8 @@ function LeakCard({
       <p className="leak-read">{cat.read}</p>
 
       {cat.key === "approach" && approach && <ApproachStrip report={approach} />}
+      {cat.key === "approach" && <ProximityStrip report={report} />}
+      {cat.key === "putting" && <PuttingOther report={report} />}
 
       {cat.trend.length >= 2 && cat.trendDir && (
         <div className="leak-trend">
@@ -1236,7 +1314,22 @@ export function RoundDiagnostic({
   onBack: () => void;
   onPractice: (areas: AreaKey[], focus: PracticeFocus) => void;
 }) {
-  const report = leakReport(rounds);
+  // benchmark band: picked by the golfer, else the one nearest their scoring
+  const [picked, setPicked] = useState<BandKey | null>(null);
+  useEffect(() => {
+    try {
+      const v = localStorage.getItem(BAND_KEY);
+      if (v && v in BANDS) setPicked(v as BandKey);
+    } catch { /* ignore */ }
+  }, []);
+  const pick = (b: BandKey | null) => {
+    tapFx();
+    setPicked(b);
+    try { if (b) localStorage.setItem(BAND_KEY, b); else localStorage.removeItem(BAND_KEY); } catch { /* ignore */ }
+  };
+  const scoringBand = leakReport(rounds)?.scoringBand ?? null;
+  const band: BandKey = picked ?? scoringBand ?? "ten";
+  const report = leakReport(rounds, band);
   const approach = approachBreakdown(rounds);
   const noLeak = !!report && !report.categories.some((c) => c.status === "below");
 
@@ -1263,10 +1356,30 @@ export function RoundDiagnostic({
           <p className="leak-read">Log a round first and this page will show you where the shots are going.</p>
         ) : (
           <>
+            <div className="leak-band">
+              <div className="leak-band-h">
+                <span className="rgrp-lbl">Compare with</span>
+                {picked && picked !== scoringBand && scoringBand && (
+                  <button className="leak-band-reset" onClick={() => pick(null)}>
+                    Use my scoring ({BANDS[scoringBand].label.toLowerCase()})
+                  </button>
+                )}
+                {!picked && scoringBand && <span className="leak-band-why">Nearest your scoring</span>}
+              </div>
+              <div className="seg" role="group" aria-label="Benchmark handicap">
+                {BAND_ORDER.map((k) => (
+                  <button key={k} aria-pressed={band === k} onClick={() => pick(k)}>{BANDS[k].label}</button>
+                ))}
+              </div>
+            </div>
+
             <p className="app-foot" style={{ marginTop: 0 }}>
               <Icon name="info" size={13} />
-              An indicative guide from basic stats — fairways, greens, putts, up-and-downs. Not
-              tour-grade strokes-gained; treat the shot numbers as rough signposts.
+              <span>
+                Benchmarks are typical stats for golfers at each handicap
+                (<a href={BENCHMARK_SOURCE.url} target="_blank" rel="noopener noreferrer">{BENCHMARK_SOURCE.short}</a>).
+                Not tour-grade strokes-gained; treat the shot numbers as rough signposts.
+              </span>
             </p>
 
             {noLeak && (
@@ -1278,7 +1391,7 @@ export function RoundDiagnostic({
             )}
 
             {report.categories.map((c, i) => (
-              <LeakCard key={c.key} cat={c} rank={i} onPractice={onPractice}
+              <LeakCard key={c.key} cat={c} rank={i} onPractice={onPractice} report={report}
                         approach={c.key === "approach" ? approach : null} />
             ))}
 

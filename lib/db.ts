@@ -40,6 +40,11 @@ export const countIn = (arr: string[] | undefined, key: string) =>
   (arr ?? []).reduce((n, x) => (x === key ? n + 1 : n), 0);
 
 // ---- on-course rounds (separate from range sessions) ----
+/** How far the first putt was on a green hit in regulation. */
+export type Proximity = "in10" | "10to30" | "out30";
+export const PROXIMITIES: Proximity[] = ["in10", "10to30", "out30"];
+export const PROXIMITY_LABEL: Record<Proximity, string> = { in10: "Inside 10 ft", "10to30": "10–30 ft", out30: "30 ft +" };
+
 export type RoundHole = {
   par: 3 | 4 | 5;
   // every field below is undefined until the golfer taps an answer — a fresh
@@ -50,6 +55,7 @@ export type RoundHole = {
   gir?: boolean;                 // green in regulation
   putts?: number;
   upAndDown?: boolean | null;    // scrambling — only asked once gir === false
+  proximity?: Proximity;         // first-putt distance — only asked once gir === true
   penalties?: number;            // penalty strokes taken on the hole (0 default)
   // optional per-shot detail (collapsed section) — for the leak diagnostic
   teeClub?: string;              // "Driver" | "3W" | … (par 4/5)
@@ -531,6 +537,7 @@ export async function importBackup(text: string): Promise<ImportResult> {
         gir: optBool(h.gir),
         putts: h.putts == null ? undefined : Math.max(0, Math.min(20, Math.round(Number(h.putts) || 0))),
         upAndDown: h.gir === true ? null : optBool(h.upAndDown),
+        proximity: h.gir === true && PROXIMITIES.includes(h.proximity as Proximity) ? (h.proximity as Proximity) : undefined,
         penalties: h.penalties == null ? undefined : Math.max(0, Math.min(10, Math.round(Number(h.penalties) || 0))),
         teeClub: typeof h.teeClub === "string" && h.teeClub.trim() ? h.teeClub.slice(0, 20) : undefined,
         approachClub: typeof h.approachClub === "string" && h.approachClub.trim() ? h.approachClub.slice(0, 20) : undefined,

@@ -73,6 +73,7 @@ export async function loadDemo(): Promise<void> {
       fairwayMiss: par !== 3 && i % 3 === 1 ? "right" : undefined,
       gir, putts: i === 3 || i === 7 ? 3 : 2,
       upAndDown: gir ? null : false,
+      proximity: gir ? (i % 2 ? "10to30" : "out30") : undefined,
       penalties: 0,
     };
   });
@@ -91,6 +92,7 @@ export async function loadDemo(): Promise<void> {
       fairwayMiss: fairwayHit === false ? (i % 4 === 2 ? "left" : "right") : undefined,
       gir, putts: over >= 2 && i % 3 === 0 ? 3 : 2,
       upAndDown: gir ? null : over === 1 && i % 2 === 0,
+      proximity: gir ? (i % 5 === 0 ? "in10" : i % 3 === 0 ? "out30" : "10to30") : undefined,
       penalties: over >= 2 && i % 2 === 1 ? 1 : 0,
       teeClub,
     };

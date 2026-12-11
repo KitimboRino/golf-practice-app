@@ -4521,3 +4521,15 @@ button.home-menu-row:active { background: var(--inset); }
   content: ""; position: absolute; left: 14px; right: 14px; top: -1px; height: 1px; background: var(--hairline);
 }
 .sw-row.focused::before, .sw-row.focused + .sw-row::before { display: none; }
+
+/* leak finder — which handicap the benchmarks come from */
+.leak-band { display: flex; flex-direction: column; gap: 8px; }
+.leak-band-h { display: flex; align-items: baseline; justify-content: space-between; gap: 10px; min-height: 22px; }
+.leak-band-h .rgrp-lbl { margin: 0; }
+.leak-band-why { font-size: 12px; font-weight: 700; color: var(--muted); }
+.leak-band-reset {
+  font-size: 12.5px; font-weight: 700; color: var(--text-2);
+  text-decoration: underline; text-underline-offset: 3px; min-height: 32px;
+}
+.leak-band .seg button { font-size: 13.5px; }
+.app-foot a { color: inherit; text-decoration: underline; text-underline-offset: 2px; }
