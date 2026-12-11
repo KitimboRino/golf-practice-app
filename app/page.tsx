@@ -52,6 +52,7 @@ const SwingCheck = dynamic(() => SCREENS.swing().then((m) => m.SwingCheck));
 const PlanReport = dynamic(() => SCREENS.report().then((m) => m.PlanReport));
 import { LiveRound, leakReport } from "@/lib/round";
 import { savedBand } from "@/lib/benchmarks";
+import { bandForIndex, type CourseRatings } from "@/lib/handicap";
 import { practiceSplit, splitTargets, type PracticeSplit } from "@/lib/practiceSplit";
 import { courseMarks, courseResult, COURSE_SHOTS, PRESSURE_BALLS, type CourseMark, type ShapeStep } from "@/lib/sessionShape";
 import { ShapeStrip, PressureBlock, CourseBlock, pressureOf, type PressureLive, type StepState } from "@/components/SessionShape";
@@ -458,9 +459,28 @@ export default function Page() {
   useEffect(() => {
     getMeta<string>("warmedUp").then((d) => setWarmedUp(d === localDate())).catch(() => {});
   }, []);
-  // practice split from the rounds, against the same band the leak screen uses
+  // handicap index and the course ratings the golfer has typed in
+  const [handicapIndex, setHandicapIndexState] = useState<number | null>(null);
+  const [courseRatings, setCourseRatingsState] = useState<CourseRatings>({});
+  const loadHandicap = useCallback(async () => {
+    setHandicapIndexState((await getMeta<number>("handicapIndex")) ?? null);
+    setCourseRatingsState((await getMeta<CourseRatings>("courseRatings")) ?? {});
+  }, []);
+  useEffect(() => { loadHandicap().catch(() => {}); }, [loadHandicap]);
+  const saveHandicapIndex = async (v: number | null) => {
+    setHandicapIndexState(v);
+    if (v == null) await delMeta("handicapIndex"); else await setMeta("handicapIndex", v);
+  };
+  const saveCourseRatings = async (r: CourseRatings) => {
+    setCourseRatingsState(r);
+    await setMeta("courseRatings", r);
+  };
+  // practice split from the rounds, against the same band the leak screen uses:
+  // the golfer's pick, else their handicap index, else their scoring
   const leakBase = rounds.length ? leakReport(rounds) : null;
-  const split = leakBase ? practiceSplit(leakReport(rounds, savedBand() ?? leakBase.scoringBand ?? "ten")) : null;
+  const split = leakBase
+    ? practiceSplit(leakReport(rounds, savedBand() ?? bandForIndex(handicapIndex) ?? leakBase.scoringBand ?? "ten"))
+    : null;
   const [swings, setSwings] = useState<SavedSwing[]>([]);
   const [round, setRound] = useState<LiveRound | null>(null);
   const [roundView, setRoundView] = useState<{ round: SavedRound; fresh: boolean } | null>(null);
@@ -618,6 +638,7 @@ export default function Page() {
     setGames(await allGameAttempts());
     setSwings(await allSwings());
     setName((await getMeta<string>("name")) ?? "");
+    await loadHandicap();
     setPlannedMiss((await getMeta<string>("plannedMiss")) ?? "");
     setGoalState((await getMeta<Goal>("goal")) ?? null);
     setOverrides((await getMeta<DrillOverrides>("drillOverrides")) ?? {});
@@ -1124,6 +1145,10 @@ export default function Page() {
             onDeleteRound={removeRound}
             onPractice={(areas, focus) => startQuick(areas, focus)}
             initialDiag={roundDiag}
+            handicapIndex={handicapIndex}
+            onHandicapIndex={saveHandicapIndex}
+            courseRatings={courseRatings}
+            onCourseRatings={saveCourseRatings}
           />
         )}
         {tab === "more" && (
@@ -1195,6 +1220,9 @@ function More({
   onResumeRound: () => void;
 }) {
   const [view, setView] = useState<"menu" | "prep" | "routine" | "course" | "library" | "fixes" | "games" | "swing" | "level" | "about">("menu");
+  // a game opened from the drill library returns there
+  const [gameId, setGameId] = useState<string | null>(null);
+  const [gameFrom, setGameFrom] = useState<"menu" | "library">("menu");
   useEffect(() => { window.scrollTo(0, 0); }, [view]);
   const [libFocus, setLibFocus] = useState<import("@/lib/faults").Fault | null>(null);
   if (view === "level")
@@ -1204,12 +1232,14 @@ function More({
   if (view === "routine") return <Routine onBack={() => setView("menu")} />;
   if (view === "course") return <Course onBack={() => setView("menu")} />;
   if (view === "games")
-    return <Games attempts={games} onBack={() => setView("menu")} onSave={onSaveGame} onDelete={onDeleteGame} />;
+    return <Games attempts={games} onBack={() => { setGameId(null); setView(gameFrom); }} onSave={onSaveGame} onDelete={onDeleteGame}
+                  initialId={gameId} />;
   if (view === "library")
     return (
       <Library onBack={() => { setLibFocus(null); setView("menu"); }}
                history={history} plannedMiss={plannedMiss}
-               overrides={overrides} onSwap={onSwap} focusFault={libFocus} />
+               overrides={overrides} onSwap={onSwap} focusFault={libFocus}
+               onOpenGame={(id) => { setGameId(id); setGameFrom("library"); setView("games"); }} />
     );
   if (view === "fixes")
     return (
@@ -1253,7 +1283,7 @@ function More({
             <span className="more-tile-t">Trends</span>
             <span className="more-tile-s">Your numbers, session by session</span>
           </button>
-          <button className="more-tile area-pitching" onClick={() => setView("games")}>
+          <button className="more-tile area-pitching" onClick={() => { setGameId(null); setGameFrom("menu"); setView("games"); }}>
             <span className="more-tile-t">Practice games</span>
             <span className="more-tile-s">Scored challenges to beat your best</span>
           </button>

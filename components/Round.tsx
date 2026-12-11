@@ -10,6 +10,9 @@ import {
 } from "@/lib/round";
 import { BANDS, BAND_ORDER, BENCHMARK_SOURCE, savedBand, saveBand, type BandKey } from "@/lib/benchmarks";
 import { practiceSplit, type PracticeSplit } from "@/lib/practiceSplit";
+import { bandForIndex, type CourseRatings } from "@/lib/handicap";
+import { HandicapCard } from "./HandicapCard";
+import { WindAdjust } from "./WindAdjust";
 import { holeStrategy } from "@/lib/course";
 import { COURSES, CoursePreset, findCourse, holesForPreset } from "@/lib/courses";
 import { shareCard } from "@/lib/shareCard";
@@ -50,7 +53,12 @@ const toParLabel = (n: number) => (n === 0 ? "E" : n > 0 ? `+${n}` : `−${Math.
 
 export function Round({
   liveRound, onChange, onStart, onFinish, onDiscard, rounds, history, onViewRound, onDeleteRound, onPractice, initialDiag = false,
+  handicapIndex, onHandicapIndex, courseRatings, onCourseRatings,
 }: {
+  handicapIndex: number | null;
+  onHandicapIndex: (v: number | null) => void;
+  courseRatings: CourseRatings;
+  onCourseRatings: (r: CourseRatings) => void;
   initialDiag?: boolean; // open on "Where you're losing shots" (from the home card)
   liveRound: LiveRound | null;
   onChange: (r: LiveRound) => void;
@@ -70,7 +78,8 @@ export function Round({
     return <RoundPlay round={liveRound} rounds={rounds} onChange={onChange} onFinish={onFinish} onDiscard={onDiscard} />;
   }
   if (diag && rounds.length) {
-    return <RoundDiagnostic rounds={rounds} history={history} onBack={() => setDiag(false)} onPractice={onPractice} />;
+    return <RoundDiagnostic rounds={rounds} history={history} onBack={() => setDiag(false)} onPractice={onPractice}
+                            handicapIndex={handicapIndex} />;
   }
   return (
     <RoundSetup
@@ -79,6 +88,10 @@ export function Round({
       onViewRound={onViewRound}
       onDeleteRound={onDeleteRound}
       onDiagnostic={() => setDiag(true)}
+      handicapIndex={handicapIndex}
+      onHandicapIndex={onHandicapIndex}
+      courseRatings={courseRatings}
+      onCourseRatings={onCourseRatings}
     />
   );
 }
@@ -127,8 +140,12 @@ function ScoringTrend({ trend, latest }: { trend: number[]; latest: RoundStats }
 // setup
 
 function RoundSetup({
-  onStart, rounds, onViewRound, onDeleteRound, onDiagnostic,
+  onStart, rounds, onViewRound, onDeleteRound, onDiagnostic, handicapIndex, onHandicapIndex, courseRatings, onCourseRatings,
 }: {
+  handicapIndex: number | null;
+  onHandicapIndex: (v: number | null) => void;
+  courseRatings: CourseRatings;
+  onCourseRatings: (r: CourseRatings) => void;
   onStart: (r: LiveRound) => void;
   rounds: SavedRound[];
   onViewRound: (r: SavedRound) => void;
@@ -264,6 +281,16 @@ function RoundSetup({
             </div>
           )}
         </div>
+
+        <HandicapCard
+          holes={holes}
+          course={course}
+          presetPar={preset ? preset.pars.slice(0, holes).reduce((n, p) => n + p, 0) : undefined}
+          index={handicapIndex}
+          onIndex={onHandicapIndex}
+          ratings={courseRatings}
+          onRatings={onCourseRatings}
+        />
 
         <button className="cta" onClick={start}>
           <Icon name="play_arrow" size={22} fill />
@@ -450,6 +477,7 @@ function RoundPlay({
   onDiscard: () => void;
 }) {
   const { confirm } = useConfirm();
+  const [gpsYards, setGpsYards] = useState<number | null>(null);
   const i = round.current;
   const h = round.holeData[i];
   const last = i === round.holes - 1;
@@ -613,7 +641,8 @@ function RoundPlay({
           holeIndex={i}
         />
 
-        <GreenDistance courseName={round.course} holeIndex={i} />
+        <GreenDistance courseName={round.course} holeIndex={i} onCenter={setGpsYards} />
+        <WindAdjust key={`wind-${i}`} gpsYards={gpsYards} />
 
         <div className="rgrp">
           <div className="rgrp-lbl">Par</div>
@@ -1349,8 +1378,9 @@ function LeakCard({
 }
 
 export function RoundDiagnostic({
-  rounds, history, onBack, onPractice,
+  rounds, history, onBack, onPractice, handicapIndex = null,
 }: {
+  handicapIndex?: number | null;
   rounds: SavedRound[];
   history: SavedSession[];
   onBack: () => void;
@@ -1364,7 +1394,10 @@ export function RoundDiagnostic({
     setPicked(b);
     saveBand(b);
   };
-  const scoringBand = leakReport(rounds)?.scoringBand ?? null;
+  // the automatic band: from the handicap index when there is one, else scoring
+  const indexBand = bandForIndex(handicapIndex);
+  const scoringBand = indexBand ?? leakReport(rounds)?.scoringBand ?? null;
+  const autoWhy = indexBand ? "your handicap" : "your scoring";
   const band: BandKey = picked ?? scoringBand ?? "ten";
   const report = leakReport(rounds, band);
   const approach = approachBreakdown(rounds);
@@ -1398,10 +1431,10 @@ export function RoundDiagnostic({
                 <span className="rgrp-lbl">Compare with</span>
                 {picked && picked !== scoringBand && scoringBand && (
                   <button className="leak-band-reset" onClick={() => pick(null)}>
-                    Use my scoring ({BANDS[scoringBand].label.toLowerCase()})
+                    Use {autoWhy} ({BANDS[scoringBand].label.toLowerCase()})
                   </button>
                 )}
-                {!picked && scoringBand && <span className="leak-band-why">Nearest your scoring</span>}
+                {!picked && scoringBand && <span className="leak-band-why">Nearest {autoWhy}</span>}
               </div>
               <div className="seg" role="group" aria-label="Benchmark handicap">
                 {BAND_ORDER.map((k) => (

@@ -406,6 +406,7 @@ export function uuid() {
 // steps, once-a-day flags) is deliberately left out.
 const BACKUP_META_KEYS = [
   "name", "plannedMiss", "planLevel", "cursor", "goal", "drillOverrides", "onboardedAt",
+  "handicapIndex", "courseRatings",
 ] as const;
 type BackupMetaKey = (typeof BACKUP_META_KEYS)[number];
 
@@ -699,6 +700,23 @@ export async function importBackup(text: string): Promise<ImportResult> {
     }
     if (typeof st.onboardedAt === "string" && !isNaN(Date.parse(st.onboardedAt))) {
       settings.push(["onboardedAt", st.onboardedAt.slice(0, 40)]);
+    }
+    if (typeof st.handicapIndex === "number" && isFinite(st.handicapIndex) &&
+        st.handicapIndex >= -10 && st.handicapIndex <= 54) {
+      settings.push(["handicapIndex", Math.round(st.handicapIndex * 10) / 10]);
+    }
+    const cr = st.courseRatings;
+    if (cr && typeof cr === "object" && !Array.isArray(cr)) {
+      const out: Record<string, { rating: number; slope: number; par: number }> = {};
+      for (const [k, v] of Object.entries(cr as Record<string, Untrusted>).slice(0, 100)) {
+        if (!/^[^|]{1,80}\|(9|18)$/.test(k) || !v || typeof v !== "object") continue;
+        const num = (x: unknown) => (typeof x === "number" && isFinite(x) ? x : NaN);
+        const rating = num(v.rating), slope = num(v.slope), par = num(v.par);
+        if (rating >= 20 && rating <= 90 && slope >= 55 && slope <= 155 && par >= 27 && par <= 80) {
+          out[k] = { rating: Math.round(rating * 10) / 10, slope: Math.round(slope), par: Math.round(par) };
+        }
+      }
+      if (Object.keys(out).length) settings.push(["courseRatings", out]);
     }
   }
 

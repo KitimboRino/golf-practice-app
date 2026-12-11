@@ -7,6 +7,7 @@ import { Fault } from "@/lib/faults";
 import { Icon } from "./Icon";
 import { WatchButton } from "./VideoSheet";
 import { AreaIcon } from "./AreaIcon";
+import { gamesForArea } from "@/lib/games";
 
 // which session area a LIBRARY group maps to (for the "use in session" swap,
 // and for picking that group's icon below)
@@ -59,8 +60,9 @@ const FAULT_CUES: Record<string, RegExp> = {
 };
 
 export function Library({
-  onBack, plannedMiss = "", overrides = {}, onSwap, focusFault = null,
+  onBack, plannedMiss = "", overrides = {}, onSwap, focusFault = null, onOpenGame,
 }: {
+  onOpenGame?: (gameId: string) => void; // a scored drill for this area, in Games
   onBack?: () => void;
   history?: import("@/lib/db").SavedSession[];
   plannedMiss?: string;
@@ -164,6 +166,18 @@ export function Library({
                 <h2>{name}{sub && <span className="lib-sub">{sub}</span>}</h2>
                 <span className="count-pill">{group.drills.length}</span>
               </div>
+              {ak && onOpenGame && !q.trim() && gamesForArea(ak).length > 0 && (
+                <div className="lib-scored">
+                  <span className="lib-scored-h"><Icon name="target" size={14} />Scored drills, with a pass mark</span>
+                  <div className="chips">
+                    {gamesForArea(ak).map((g) => (
+                      <button key={g.id} className="chip-btn" onClick={() => onOpenGame(g.id)}>
+                        {g.name}{g.target != null && <span className="chip-note num"> · pass {g.target}/{g.attempts}</span>}
+                      </button>
+                    ))}
+                  </div>
+                </div>
+              )}
               {group.drills.map((d) => {
                 const active = ak ? overrides[ak]?.name === d.name : false;
                 return (

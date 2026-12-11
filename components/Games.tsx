@@ -2,7 +2,7 @@
 
 import { useState } from "react";
 import { GameAttempt } from "@/lib/db";
-import { GAMES, Game, gameById, GAME_AREA, gamePB, isPersonalBest } from "@/lib/games";
+import { GAMES, Game, gameById, GAME_AREA, gamePB, isPersonalBest, passed } from "@/lib/games";
 import { Icon } from "./Icon";
 import { GlareToggle } from "./GlareToggle";
 import { Burst } from "./Burst";
@@ -15,14 +15,15 @@ const fmtDate = (iso: string) => {
 };
 
 export function Games({
-  attempts, onBack, onSave, onDelete,
+  attempts, onBack, onSave, onDelete, initialId = null,
 }: {
   attempts: GameAttempt[];
   onBack: () => void;
   onSave: (gameId: string, score: number) => void;
   onDelete: (id: string) => void;
+  initialId?: string | null; // open straight on one game (from the drill library)
 }) {
-  const [openId, setOpenId] = useState<string | null>(null);
+  const [openId, setOpenId] = useState<string | null>(initialId);
   const forGame = (id: string) => attempts.filter((a) => a.gameId === id);
   const rollRandom = () => {
     tapFx();
@@ -35,7 +36,7 @@ export function Games({
       <GameDetail
         game={open}
         attempts={forGame(open.id)}
-        onBack={() => setOpenId(null)}
+        onBack={() => (initialId ? onBack() : setOpenId(null))}
         onSave={onSave}
         onDelete={onDelete}
       />
@@ -73,7 +74,7 @@ export function Games({
               <span className="more-ic"><AreaIcon area={g.area} size={22} color="var(--green)" /></span>
               <span className="more-txt">
                 <b className="game-row-name">{g.name}<span className="game-tag">{meta.label}</span></b>
-                <span>{g.scoring}</span>
+                <span>{g.scoring}{g.target != null ? ` · pass ${g.target}` : ""}</span>
               </span>
               <span className="game-row-side">
                 <span className="game-row-best">
@@ -111,6 +112,8 @@ function GameDetail({
 }) {
   const [score, setScore] = useState<number | null>(null);
   const [flash, setFlash] = useState<{ kind: "pb" | "saved"; score: number } | null>(null);
+  // long drills (Make 100) are counted with a stepper, not a button per score
+  const big = game.attempts > 12;
 
   const pb = gamePB(attempts);
   const meta = GAME_AREA[game.area];
@@ -155,13 +158,24 @@ function GameDetail({
           {game.target != null && (
             <div className="game-target">
               <Icon name="target" size={15} color="var(--blue-icon)" />
-              A good day is <b>{game.target}</b> or better
+              Pass mark <b>{game.target}</b> of {game.attempts}
             </div>
           )}
         </div>
 
         <div className={"game-entry" + (flash?.kind === "pb" ? " pb" : "")}>
           <div className="game-entry-lbl">{game.scoring}</div>
+          {big ? (
+            <div className="game-stepper">
+              {[-10, -1].map((d) => (
+                <button key={d} className="num" aria-label={`minus ${-d}`} onClick={() => pick(Math.max(0, (score ?? game.target ?? 0) + d))}>−{-d}</button>
+              ))}
+              <span className="num" aria-live="polite">{score ?? "–"}</span>
+              {[1, 10].map((d) => (
+                <button key={d} className="num" aria-label={`plus ${d}`} onClick={() => pick(Math.min(game.attempts, (score ?? game.target ?? 0) + d))}>+{d}</button>
+              ))}
+            </div>
+          ) : (
           <div className="game-scores">
             {Array.from({ length: game.attempts + 1 }, (_, n) => (
               <button
@@ -174,14 +188,20 @@ function GameDetail({
               </button>
             ))}
           </div>
+          )}
 
           {flash && (
             <div className={"game-flash" + (flash.kind === "pb" ? " pb" : "")}>
               {flash.kind === "pb" && <Burst />}
               <Icon name={flash.kind === "pb" ? "emoji_events" : "check_circle"} size={18} fill={flash.kind === "pb"} />
               {flash.kind === "pb"
-                ? `New personal best — ${flash.score}`
-                : `Saved — ${flash.score}${pb.best != null ? ` · best ${pb.best}` : ""}`}
+                ? `New personal best: ${flash.score}`
+                : `Saved: ${flash.score}${pb.best != null ? ` · best ${pb.best}` : ""}`}
+              {game.target != null && (
+                <span className={"game-verdict " + (passed(game, flash.score) ? "pass" : "fail")}>
+                  {passed(game, flash.score) ? "Passed" : `${game.target} to pass`}
+                </span>
+              )}
             </div>
           )}
 

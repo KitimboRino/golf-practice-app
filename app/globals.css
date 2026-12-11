@@ -4673,3 +4673,81 @@ button.home-menu-row:active { background: var(--inset); }
 .split-val small.down { color: var(--muted); }
 .split-balls { font-size: 12px; font-weight: 700; color: var(--muted); text-align: right; }
 .split-foot { margin: 2px 0 0; font-size: 12px; color: var(--muted); }
+
+/* =====================================================================
+   ROUND TOOLS — strokes today (handicap) and wind
+   ===================================================================== */
+.hcp, .wind { border-radius: 18px; background: var(--card); border: 1px solid var(--edge); }
+.hcp > summary, .wind > summary {
+  list-style: none; display: flex; align-items: center; gap: 12px; min-height: 60px; padding: 10px 16px; cursor: pointer;
+}
+.hcp > summary::-webkit-details-marker, .wind > summary::-webkit-details-marker { display: none; }
+.hcp-sum, .wind-sum { flex: 1; display: flex; flex-direction: column; gap: 2px; min-width: 0; }
+.hcp-sum b, .wind-sum b { font-size: 15px; font-weight: 800; color: var(--text); }
+.hcp-sum span, .wind-sum span { font-size: 13px; font-weight: 600; color: var(--text-2); }
+.hcp-chev { color: var(--icon-muted); transition: transform var(--dur-base) var(--ease-out); }
+.hcp[open] .hcp-chev, .wind[open] .hcp-chev { transform: rotate(180deg); }
+.hcp-body, .wind-body { display: flex; flex-direction: column; gap: 14px; padding: 4px 16px 16px; }
+
+.hcp-fields { display: grid; grid-template-columns: repeat(3, 1fr); gap: 8px; }
+.hcp-field { display: flex; flex-direction: column; gap: 5px; min-width: 0; }
+.hcp-field.wide { grid-column: 1 / -1; }
+.hcp-field span { font-size: 12px; font-weight: 700; color: var(--muted); }
+.hcp-field input {
+  width: 100%; min-height: 48px; padding: 0 12px; border-radius: 12px;
+  background: var(--inset); border: 1px solid var(--edge); color: var(--text);
+  font: inherit; font-size: 17px; font-weight: 700; font-variant-numeric: tabular-nums;
+}
+.hcp-field input:focus-visible { outline: 2px solid var(--ink); outline-offset: 1px; }
+.hcp-field input[aria-invalid="true"] { border-color: var(--clay); }
+.hcp-warn { margin: -6px 0 0; font-size: 12.5px; font-weight: 600; color: var(--clay); }
+.hcp-seg button { display: flex; flex-direction: column; align-items: center; gap: 1px; line-height: 1.15; }
+.hcp-pct { font-size: 11.5px; opacity: 0.7; }
+.hcp-out { display: grid; grid-template-columns: 1fr 1.2fr 1fr; gap: 8px; }
+.hcp-out > div {
+  display: flex; flex-direction: column; justify-content: space-between; gap: 6px;
+  padding: 12px; border-radius: 14px; background: var(--inset);
+}
+.hcp-out > div.main { background: var(--ink); color: var(--on-ink); }
+.hcp-out span { font-size: 11.5px; font-weight: 700; opacity: 0.75; }
+.hcp-out b {
+  font-family: var(--font-display); font-stretch: var(--display-stretch);
+  font-size: 30px; line-height: 1; font-weight: 800; letter-spacing: -0.02em;
+}
+.hcp-hint { margin: 0; font-size: 13px; line-height: 1.5; color: var(--text-2); }
+.hcp-fine { margin: 0; font-size: 12px; line-height: 1.5; color: var(--muted); }
+
+.wind-dist { display: flex; align-items: center; justify-content: space-between; gap: 12px; }
+.wind-dist .putt-step { min-height: 56px; gap: 6px; }
+.wind-dist .putt-step button { width: 48px; height: 48px; border-radius: 14px; background: var(--inset); }
+.wind-dist .putt-step button:last-child { background: var(--cta-face); color: var(--on-ink); }
+.wind-dist .putt-step span { min-width: 84px; text-align: center; font-size: 24px; font-weight: 800; }
+.wind-dist .putt-step small { font-size: 13px; color: var(--muted); }
+.wind-out {
+  display: flex; align-items: baseline; gap: 10px; padding: 14px 16px; border-radius: 16px;
+  background: var(--ink); color: var(--on-ink);
+}
+.wind-out > span:first-child { font-size: 13px; font-weight: 700; opacity: 0.8; }
+.wind-out b {
+  font-family: var(--font-display); font-stretch: var(--display-stretch);
+  font-size: 36px; line-height: 1; font-weight: 800; letter-spacing: -0.02em;
+}
+.wind-out b small { font-size: 15px; opacity: 0.75; }
+.wind-diff { margin-left: auto; font-size: 15px; font-weight: 800; }
+.wind-aim { margin: -4px 0 0; display: flex; align-items: center; gap: 6px; font-size: 13px; font-weight: 700; color: var(--text-2); }
+
+/* games: long-drill stepper, pass verdict; library link to scored drills */
+.game-stepper { display: grid; grid-template-columns: 1fr 1fr 1.4fr 1fr 1fr; gap: 6px; align-items: center; }
+.game-stepper button {
+  min-height: 52px; border-radius: 14px; background: var(--inset); border: 1px solid var(--edge);
+  font-size: 15px; font-weight: 800; color: var(--text);
+}
+.game-stepper span {
+  text-align: center; font-family: var(--font-display); font-stretch: var(--display-stretch);
+  font-size: 34px; font-weight: 800; color: var(--text);
+}
+.game-verdict { margin-left: auto; padding: 3px 10px; border-radius: 999px; font-size: 12.5px; font-weight: 800; }
+.game-verdict.pass { background: var(--chip-bg); color: var(--green); }
+.game-verdict.fail { background: color-mix(in oklch, var(--sand) 12%, var(--card)); color: var(--sand); }
+.lib-scored { display: flex; flex-direction: column; gap: 8px; padding: 12px 14px; border-radius: 16px; background: var(--inset); }
+.lib-scored-h { display: flex; align-items: center; gap: 6px; font-size: 12.5px; font-weight: 800; color: var(--text-2); }

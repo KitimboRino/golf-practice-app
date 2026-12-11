@@ -38,7 +38,10 @@ const PERM_MSG = "Can't read your location — check location permission";
 // feature-detects and renders nothing when unsupported, same pattern as
 // VoiceLog's mic check, and never requests permission except from a direct
 // tap (turnOn / tapStep), never on mount.
-export function GreenDistance({ courseName, holeIndex }: { courseName: string; holeIndex: number }) {
+export function GreenDistance({ courseName, holeIndex, onCenter }: {
+  courseName: string; holeIndex: number;
+  onCenter?: (yards: number | null) => void; // the live centre distance, for the wind tool
+}) {
   const [supported, setSupported] = useState(false);
   const [on, setOn] = useState(false);
   const [mark, setMark] = useState<GreenMark | undefined>(undefined);
@@ -51,6 +54,7 @@ export function GreenDistance({ courseName, holeIndex }: { courseName: string; h
   const [osmPreview, setOsmPreview] = useState<(OsmGreenMatch & { fromMeters: number }) | null>(null);
   const toast = useToast();
   const courseKey = courseKeyFor(courseName);
+  useEffect(() => { onCenter?.(live ? live.center : null); }, [live, onCenter]);
 
   useEffect(() => {
     setSupported(typeof navigator !== "undefined" && "geolocation" in navigator);
