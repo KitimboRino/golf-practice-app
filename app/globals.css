@@ -4751,3 +4751,79 @@ button.home-menu-row:active { background: var(--inset); }
 .game-verdict.fail { background: color-mix(in oklch, var(--sand) 12%, var(--card)); color: var(--sand); }
 .lib-scored { display: flex; flex-direction: column; gap: 8px; padding: 12px 14px; border-radius: 16px; background: var(--inset); }
 .lib-scored-h { display: flex; align-items: center; gap: 6px; font-size: 12.5px; font-weight: 800; color: var(--text-2); }
+
+/* ============================================================
+   WEDGE MATRIX — carry per wedge × swing, logged at the range
+   ============================================================ */
+.wm-sec { display: flex; flex-direction: column; gap: 10px; }
+.wm-loft { font-size: 11.5px; font-weight: 700; opacity: 0.6; }
+.wm-count { font-size: 12.5px; font-weight: 700; color: var(--muted); }
+
+.wm-grid { display: flex; flex-direction: column; gap: 6px; }
+.wm-row { display: grid; grid-template-columns: 40px repeat(4, 1fr); gap: 6px; align-items: stretch; }
+.wm-head span {
+  text-align: center; font-size: 13px; font-weight: 800; color: var(--text-2);
+  font-family: var(--font-display); font-stretch: var(--display-stretch);
+}
+.wm-club {
+  display: flex; align-items: center; font-size: 14px; font-weight: 800; color: var(--text);
+  font-family: var(--font-display); font-stretch: var(--display-stretch);
+}
+.wm-cell {
+  position: relative; min-height: 62px; border-radius: 14px; border: 1px solid transparent;
+  background: var(--card); color: var(--text);
+  display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 5px;
+  transition: transform var(--dur-fast) var(--ease-out), background-color var(--dur-fast) var(--ease-out);
+}
+.wm-cell:active { transform: scale(0.96); }
+.wm-cell b {
+  font-family: var(--font-display); font-stretch: var(--display-stretch);
+  font-size: 24px; line-height: 1; font-weight: 800; letter-spacing: -0.02em;
+}
+.wm-cell.empty { background: transparent; border: 1px dashed var(--edge); color: var(--icon-muted); }
+.wm-cell.on { background: var(--ink); color: var(--on-ink); border-color: var(--ink); }
+.wm-cell:focus-visible { outline: 2px solid var(--ink); outline-offset: 2px; }
+.wm-pips { display: flex; gap: 3px; }
+.wm-pips i { width: 5px; height: 5px; border-radius: 50%; background: currentColor; opacity: 0.18; }
+.wm-pips i.in { opacity: 0.7; }
+
+.wm-entry { display: flex; flex-direction: column; gap: 12px; padding: 16px; border-radius: 22px; background: var(--card); }
+.wm-entry-h { display: flex; align-items: flex-start; justify-content: space-between; gap: 10px; }
+.wm-entry-h div { display: flex; flex-direction: column; gap: 2px; }
+.wm-entry-h b { font-size: 16px; font-weight: 800; color: var(--text); }
+.wm-entry-h span { font-size: 13px; color: var(--text-2); }
+.wm-entry-h .icon-btn { width: 36px; height: 36px; margin: -4px -4px 0 0; }
+.wm-step { display: grid; grid-template-columns: 1fr 1fr 1.6fr 1fr 1fr; gap: 6px; align-items: center; }
+.wm-step button {
+  min-height: 52px; border-radius: 14px; background: var(--inset); border: 1px solid var(--edge);
+  font-size: 15px; font-weight: 800; color: var(--text);
+}
+.wm-step button:active { transform: scale(0.95); }
+.wm-step span {
+  text-align: center; font-family: var(--font-display); font-stretch: var(--display-stretch);
+  font-size: 34px; line-height: 1; font-weight: 800; color: var(--text); letter-spacing: -0.02em;
+}
+.wm-step small { font-size: 14px; color: var(--muted); }
+.wm-samples { display: flex; flex-wrap: wrap; align-items: center; gap: 4px 10px; font-size: 13px; color: var(--text-2); }
+.wm-samples b { font-weight: 800; color: var(--text); }
+.wm-undo {
+  margin-left: auto; display: inline-flex; align-items: center; gap: 4px; padding: 6px 10px; border-radius: 999px;
+  background: var(--inset); font-size: 12.5px; font-weight: 800; color: var(--text-2);
+}
+
+.wm-ladder { list-style: none; margin: 0; padding: 0; display: flex; flex-direction: column; }
+.wm-rung {
+  display: flex; align-items: baseline; gap: 14px; padding: 9px 2px;
+  border-bottom: 1px solid var(--edge);
+}
+.wm-ladder li:last-child .wm-rung { border-bottom: 0; }
+.wm-rung b {
+  min-width: 58px; text-align: right; font-variant-numeric: tabular-nums; font-family: var(--font-display); font-stretch: var(--display-stretch);
+  font-size: 22px; line-height: 1; font-weight: 800; color: var(--text);
+}
+.wm-rung span { font-size: 14px; font-weight: 700; color: var(--text-2); }
+.wm-gap {
+  display: flex; align-items: center; gap: 6px; margin: 6px 0; padding: 8px 12px; border-radius: 12px;
+  background: color-mix(in oklch, var(--sand) 12%, var(--card)); color: var(--sand);
+  font-size: 13px; font-weight: 800;
+}

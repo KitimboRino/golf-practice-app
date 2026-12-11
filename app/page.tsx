@@ -32,6 +32,7 @@ const SCREENS = {
   routine: () => import("@/components/Routine"),
   course: () => import("@/components/Course"),
   swing: () => import("@/components/SwingCheck"),
+  wedges: () => import("@/components/WedgeMatrix"),
   report: () => import("@/components/PlanReport"),
   // TensorFlow + the pose model code (~1.7 MB), which SwingCheck itself only
   // imports when a clip is analysed; warming it here gets it into the service
@@ -49,6 +50,7 @@ const Games = dynamic(() => SCREENS.games().then((m) => m.Games));
 const Routine = dynamic(() => SCREENS.routine().then((m) => m.Routine));
 const Course = dynamic(() => SCREENS.course().then((m) => m.Course));
 const SwingCheck = dynamic(() => SCREENS.swing().then((m) => m.SwingCheck));
+const WedgeMatrix = dynamic(() => SCREENS.wedges().then((m) => m.WedgeMatrix));
 const PlanReport = dynamic(() => SCREENS.report().then((m) => m.PlanReport));
 import { LiveRound, leakReport } from "@/lib/round";
 import { savedBand } from "@/lib/benchmarks";
@@ -1219,7 +1221,7 @@ function More({
   hasRound: boolean;
   onResumeRound: () => void;
 }) {
-  const [view, setView] = useState<"menu" | "prep" | "routine" | "course" | "library" | "fixes" | "games" | "swing" | "level" | "about">("menu");
+  const [view, setView] = useState<"menu" | "prep" | "routine" | "course" | "library" | "fixes" | "games" | "swing" | "wedges" | "level" | "about">("menu");
   // a game opened from the drill library returns there
   const [gameId, setGameId] = useState<string | null>(null);
   const [gameFrom, setGameFrom] = useState<"menu" | "library">("menu");
@@ -1248,6 +1250,7 @@ function More({
              onBrowseDrills={(f) => { setLibFocus(f); setView("library"); }} />
     );
   if (view === "swing") return <SwingCheck onBack={() => setView("menu")} />;
+  if (view === "wedges") return <WedgeMatrix onBack={() => setView("menu")} />;
   return (
     <>
       <header className="hdr">
@@ -1313,6 +1316,11 @@ function More({
           <button className="more-row" onClick={() => setView("library")}>
             <span className="more-ic"><Icon name="menu_book" size={22} color="var(--green)" /></span>
             <span className="more-txt"><b>Drill library</b><span>Alternate drills for every practice area</span></span>
+            <Icon name="chevron_right" size={20} color="var(--icon-muted)" />
+          </button>
+          <button className="more-row" onClick={() => setView("wedges")}>
+            <span className="more-ic"><Icon name="straighten" size={22} color="var(--green)" /></span>
+            <span className="more-txt"><b>Wedge matrix</b><span>Carry for each wedge at ¼, ½, ¾ and full</span></span>
             <Icon name="chevron_right" size={20} color="var(--icon-muted)" />
           </button>
           <button className="more-row" onClick={() => setView("swing")}>

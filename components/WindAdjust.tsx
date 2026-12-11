@@ -3,6 +3,8 @@
 import { useEffect, useState } from "react";
 import { WIND_DIRS, WIND_SPEEDS, playsAs, aimNote, type WindDir } from "@/lib/wind";
 import { tapFx, bumpFx } from "@/lib/haptics";
+import { getMeta } from "@/lib/db";
+import { WEDGE_KEY, sanitizeMatrix, nearestSwing, shotLabel, type WedgeMatrix } from "@/lib/wedges";
 import { Icon } from "./Icon";
 
 const SPEED_KEY = "windMph";
@@ -15,11 +17,13 @@ export function WindAdjust({ gpsYards }: { gpsYards?: number | null }) {
   const [touched, setTouched] = useState(false);
   const [mph, setMph] = useState(0);
   const [dir, setDir] = useState<WindDir>("into");
+  const [wedges, setWedges] = useState<WedgeMatrix | null>(null);
 
   // wind strength rarely changes hole to hole, so it's remembered
   useEffect(() => {
     try { const v = Number(localStorage.getItem(SPEED_KEY)); if (WIND_SPEEDS.includes(v)) setMph(v); } catch { /* ignore */ }
   }, []);
+  useEffect(() => { getMeta(WEDGE_KEY).then((m) => setWedges(sanitizeMatrix(m))); }, []);
   // follow the GPS centre until the golfer sets a distance themselves
   useEffect(() => { if (!touched && gpsYards) setYards(gpsYards); }, [gpsYards, touched]);
 
@@ -39,6 +43,7 @@ export function WindAdjust({ gpsYards }: { gpsYards?: number | null }) {
   const plays = mph ? playsAs(yards, mph, dir) : yards;
   const diff = plays - yards;
   const aim = mph ? aimNote(mph, dir) : null;
+  const wedge = wedges ? nearestSwing(wedges, plays) : null;
 
   return (
     <details className="wind">
@@ -90,6 +95,12 @@ export function WindAdjust({ gpsYards }: { gpsYards?: number | null }) {
           {diff !== 0 && <span className="wind-diff num">{diff > 0 ? `+${diff}` : diff} yd</span>}
         </div>
         {aim && <p className="wind-aim"><Icon name="near_me" size={14} />{aim}</p>}
+        {wedge && (
+          <p className="wind-aim">
+            <Icon name="sports_golf" size={14} />
+            <span>Your {shotLabel(wedge)} carries <span className="num">{wedge.carry}</span> yd</span>
+          </p>
+        )}
 
         <p className="hcp-fine">
           A rough guide: add about 1% per mph into the wind, take off half that downwind. Strong wind
