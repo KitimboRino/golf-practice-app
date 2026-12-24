@@ -27,6 +27,7 @@ import { GlareToggle } from "./GlareToggle";
 import { CourseDiagram, COURSE_DIAGRAM } from "./CourseDiagram";
 import { GreenDistance } from "./GreenDistance";
 import { PhotoHeader } from "./PhotoHeader";
+import { RecentRounds } from "./RecentRounds";
 import { localDate } from "@/lib/date";
 
 type PracticeFocus = { title: string; body: string; setup?: Partial<Record<AreaKey, { club?: string; dist?: number }>> };
@@ -345,39 +346,8 @@ function RoundSetup({
               <h2>Recent rounds</h2>
               <span className="count-pill">{rounds.length}</span>
             </div>
-            <div className="hist">
-              {recent.map((r) => {
-                const st = roundStats(r.holeData);
-                return (
-                  <div className="hist-item" key={r.id}>
-                    <div className="hist-row">
-                      <button className="hist-open" onClick={() => onViewRound(r)}>
-                        <div className="hist-l">
-                          <div className="wk">{roundLabel(r)}</div>
-                          <div className="dt">
-                            {fmtDate(r.date)} · {r.holes} holes
-                            {st.girPct !== null && ` · GIR ${st.girPct}%`}
-                          </div>
-                        </div>
-                      </button>
-                      <div className="hist-r">
-                        <div className="hist-solid num">
-                          {st.scoredHoles ? toParLabel(st.toPar) : st.girPct === null ? "–" : `${st.girPct}%`}
-                        </div>
-                        <button
-                          className="hist-del"
-                          aria-label={`Delete ${roundLabel(r)}`}
-                          onClick={() => onDeleteRound(r.id)}
-                        >
-                          <Icon name="delete" size={19} />
-                        </button>
-                        <Icon name="chevron_right" size={20} color="var(--icon-muted)" />
-                      </div>
-                    </div>
-                  </div>
-                );
-              })}
-            </div>
+            <RecentRounds rounds={recent} all={rounds} onOpen={onViewRound}
+                          onDelete={(r) => onDeleteRound(r.id)} />
           </div>
         )}
       </div>

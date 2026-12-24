@@ -3251,6 +3251,49 @@ body:has(.install-ios) .app { padding-bottom: calc(210px + env(safe-area-inset-b
 .chart.banded .chart-marker { fill: var(--band); }
 .hist { border: 0; border-radius: 22px; }
 
+/* recent rounds: scorecard stubs with a hole-result strip */
+.rr { display: flex; flex-direction: column; gap: 10px; }
+.rr-card {
+  display: flex; flex-direction: column; gap: 14px; width: 100%; text-align: left;
+  background: var(--glass); box-shadow: var(--card-shadow); border-radius: 22px; padding: 14px;
+  -webkit-touch-callout: none; user-select: none; -webkit-user-select: none;
+  transition: transform var(--dur-fast) var(--ease-out), background var(--dur-base) var(--ease-out);
+}
+.rr-card:active { transform: scale(0.985); }
+.rr-top { display: flex; align-items: center; gap: 12px; }
+.rr-date {
+  width: 48px; height: 52px; flex: none; border-radius: 14px; background: var(--inset);
+  display: flex; flex-direction: column; align-items: center; justify-content: center;
+}
+.rr-day { font-family: var(--font-display); font-size: 22px; line-height: 24px; font-weight: 800; letter-spacing: -0.03em; color: var(--text); }
+.rr-mon { font-size: 10.5px; font-weight: 800; letter-spacing: 0.08em; text-transform: uppercase; color: var(--muted); }
+.rr-mid { flex: 1; min-width: 0; display: flex; flex-direction: column; gap: 3px; }
+.rr-course-row { display: flex; align-items: center; gap: 8px; min-width: 0; }
+.rr-course { font-size: 15.5px; font-weight: 700; letter-spacing: -0.01em; color: var(--text); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.rr-best {
+  flex: none; font-size: 10px; font-weight: 800; letter-spacing: 0.08em; text-transform: uppercase;
+  color: var(--green); background: var(--chip-bg); padding: 2.5px 7px; border-radius: 999px;
+}
+.rr-detail { font-size: 12.5px; color: var(--muted); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.rr-score { display: flex; flex-direction: column; align-items: flex-end; min-width: 52px; flex: none; }
+.rr-gross { font-family: var(--font-display); font-size: 30px; line-height: 31px; font-weight: 800; letter-spacing: -0.04em; color: var(--text); }
+.rr-par { font-size: 12.5px; font-weight: 800; color: var(--green); }
+.rr-strip { display: flex; gap: 3px; }
+.rr-cell { flex: 1; height: 8px; border-radius: 3px; }
+.rr-cell.back { margin-left: 6px; }
+.rr-cell.t-under, .rr-key.t-under { background: var(--green); }
+.rr-cell.t-par, .rr-key.t-par { background: var(--good-face); box-shadow: inset 0 0 0 1px var(--good-border); }
+.rr-cell.t-bogey, .rr-key.t-bogey { background: var(--sand-face); box-shadow: inset 0 0 0 1px var(--sand); }
+.rr-cell.t-double, .rr-key.t-double { background: var(--clay); }
+.rr-cell.t-none { background: var(--track); }
+.rr-legend { display: flex; flex-wrap: wrap; gap: 14px; padding: 2px 4px 0; font-size: 12px; font-weight: 600; color: var(--muted); }
+.rr-legend > span { display: inline-flex; align-items: center; gap: 5px; }
+.rr-key { width: 10px; height: 8px; border-radius: 2.5px; }
+.rr-hint { font-size: 12px; color: var(--hint); padding: 0 4px; margin: 0; }
+.rr-card:focus-visible { outline: 2px solid var(--green); outline-offset: 2px; }
+@media (hover: hover) { .rr-card:hover { background: var(--inset); } }
+@media (prefers-reduced-motion: reduce) { .rr-card { transition: none; } .rr-card:active { transform: none; } }
+
 /* ---------- more ---------- */
 .more-tiles { display: grid; grid-template-columns: 1fr 1fr; gap: 8px; }
 .more-tile {
