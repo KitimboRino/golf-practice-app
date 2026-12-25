@@ -245,7 +245,7 @@ function GameDetail({
                 <div className="hist-item" key={a.id}>
                   <div className="hist-row">
                     <div className="hist-l" style={{ paddingLeft: 16 }}>
-                      <div className="wk">
+                      <div className="hist-wk">
                         {fmtDate(a.date)}
                         {pb.best != null && a.score === pb.best && <span className="game-pb-tag">PB</span>}
                       </div>

@@ -5,7 +5,7 @@
 // went, front and back nine apart, so a round's shape reads at a glance.
 // Click opens the summary; press and hold (or right-click, or Delete when
 // focused) deletes, with the undo toast as the safety net.
-import { useRef } from "react";
+import { useRef, useState } from "react";
 import type { SavedRound } from "@/lib/db";
 import { roundLabel, roundStats } from "@/lib/round";
 import { tapFx } from "@/lib/haptics";
@@ -26,6 +26,12 @@ export function RecentRounds({ rounds, all, onOpen, onDelete }: {
   onOpen: (r: SavedRound) => void; onDelete: (r: SavedRound) => void;
 }) {
   const timer = useRef<number | null>(null);
+  const [leaving, setLeaving] = useState<string | null>(null);
+  // fold the card away, then delete (the undo toast brings it back)
+  const remove = (r: SavedRound) => {
+    setLeaving(r.id);
+    window.setTimeout(() => { onDelete(r); setLeaving(null); }, 220);
+  };
   const held = useRef(false);
 
   const cancel = () => {
@@ -37,7 +43,7 @@ export function RecentRounds({ rounds, all, onOpen, onDelete }: {
     timer.current = window.setTimeout(() => {
       timer.current = null;
       held.current = true;
-      onDelete(r);
+      remove(r);
     }, HOLD_MS);
   };
 
@@ -70,7 +76,7 @@ export function RecentRounds({ rounds, all, onOpen, onDelete }: {
         return (
           <button
             key={r.id}
-            className="rr-card"
+            className={"rr-card" + (leaving === r.id ? " leaving" : "")}
             aria-label={label}
             aria-keyshortcuts="Delete"
             onClick={() => {
@@ -82,9 +88,9 @@ export function RecentRounds({ rounds, all, onOpen, onDelete }: {
             onPointerUp={cancel}
             onPointerLeave={cancel}
             onPointerCancel={cancel}
-            onContextMenu={(e) => { e.preventDefault(); cancel(); onDelete(r); }}
+            onContextMenu={(e) => { e.preventDefault(); cancel(); remove(r); }}
             onKeyDown={(e) => {
-              if (e.key === "Delete" || e.key === "Backspace") { e.preventDefault(); onDelete(r); }
+              if (e.key === "Delete" || e.key === "Backspace") { e.preventDefault(); remove(r); }
             }}
           >
             <span className="rr-top">

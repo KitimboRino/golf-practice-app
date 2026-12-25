@@ -59,6 +59,7 @@ import { savedBand } from "@/lib/benchmarks";
 import { bandForIndex, type CourseRatings } from "@/lib/handicap";
 import { QUIZ_KEY, quizDone, quizLeads, quizReport, sanitizeQuiz, type QuizAnswers } from "@/lib/shotQuiz";
 import { WeekCard } from "@/components/WeekCard";
+import { MiniHeader } from "@/components/MiniHeader";
 import { milestones } from "@/lib/records";
 import { practiceSplit, splitTargets, type PracticeSplit } from "@/lib/practiceSplit";
 import { courseMarks, courseResult, COURSE_SHOTS, PRESSURE_BALLS, type CourseMark, type ShapeStep } from "@/lib/sessionShape";
@@ -429,6 +430,23 @@ export default function Page() {
   }, []);
   // Switching screens runs as a View Transition where the browser has it:
   // the old screen fades, the new one rises in, and elements that share a
+  // while logging, the tab bar slides away as you scroll down to the
+  // buttons and comes back when you scroll up or reach the bottom, so it
+  // never sits over Solid / Fat / Thin mid-session
+  const [navAway, setNavAway] = useState(false);
+  useEffect(() => {
+    if (tab !== "session") return;
+    let last = window.scrollY;
+    const onScroll = () => {
+      const y = window.scrollY;
+      const atBottom = y + window.innerHeight >= document.documentElement.scrollHeight - 24;
+      if (atBottom || y < 80 || y < last - 6) setNavAway(false);
+      else if (y > last + 6) setNavAway(true);
+      last = y;
+    };
+    window.addEventListener("scroll", onScroll, { passive: true });
+    return () => { window.removeEventListener("scroll", onScroll); setNavAway(false); };
+  }, [tab]);
   // view-transition-name (the session title, the nav pill) morph between
   // the two. Elsewhere, or with reduced motion, it's an instant switch.
   const setTab = useCallback((t: Tab) => {
@@ -1109,6 +1127,8 @@ export default function Page() {
     );
   }
 
+  const hideNav = tab === "session" && navAway;
+
   return (
     <>
       <main id="main" className="tabview" tabIndex={-1} key={tab}>
@@ -1200,8 +1220,9 @@ export default function Page() {
                 )} />
         )}
       </main>
+      <MiniHeader />
 
-      <nav className="navpill">
+      <nav className={"navpill" + (hideNav ? " away" : "")}>
         <button className="nav-item" aria-current={tab === "home" ? "page" : undefined} onClick={() => setTab("home")}>
           <Icon name="flag" size={22} fill={tab === "home"} /><span className="nav-lbl">Plan</span>
         </button>
@@ -1253,7 +1274,16 @@ function More({
   hasRound: boolean;
   onResumeRound: () => void;
 }) {
-  const [view, setView] = useState<"menu" | "prep" | "routine" | "course" | "library" | "fixes" | "games" | "swing" | "wedges" | "level" | "about" | "records">("menu");
+  const [view, setViewRaw] = useState<"menu" | "prep" | "routine" | "course" | "library" | "fixes" | "games" | "swing" | "wedges" | "level" | "about" | "records">("menu");
+  // screens slide in from the right going deeper, from the left coming back;
+  // "none" on first open so the tab itself doesn't slide
+  type MoreView = typeof view;
+  const [dir, setDir] = useState<"none" | "fwd" | "back">("none");
+  const setView = (v: MoreView) => {
+    const back = v === "menu" || (v === "library" && (view === "games" || view === "wedges"));
+    setDir(back ? "back" : "fwd");
+    setViewRaw(v);
+  };
   // a game opened from the drill library returns there
   const [gameId, setGameId] = useState<string | null>(null);
   const [gameFrom, setGameFrom] = useState<"menu" | "library">("menu");
@@ -1266,38 +1296,42 @@ function More({
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [view]);
   const [libFocus, setLibFocus] = useState<import("@/lib/faults").Fault | null>(null);
-  if (view === "level")
-    return <LevelSettings current={level} onPick={(l) => { onChangeLevel(l); setView("menu"); }} onBack={() => setView("menu")} />;
-  if (view === "about") return <About onBack={() => setView("menu")} />;
-  if (view === "prep") return <Prep onBack={() => setView("menu")} />;
-  if (view === "routine") return <Routine onBack={() => setView("menu")} />;
-  if (view === "course") return <Course onBack={() => setView("menu")} />;
-  if (view === "games")
-    return <Games attempts={games} onBack={() => { setGameId(null); setView(gameFrom); }} onSave={onSaveGame} onDelete={onDeleteGame}
+  const sub = (() => {
+    if (view === "level")
+      return <LevelSettings current={level} onPick={(l) => { onChangeLevel(l); setView("menu"); }} onBack={() => setView("menu")} />;
+    if (view === "about") return <About onBack={() => setView("menu")} />;
+    if (view === "prep") return <Prep onBack={() => setView("menu")} />;
+    if (view === "routine") return <Routine onBack={() => setView("menu")} />;
+    if (view === "course") return <Course onBack={() => setView("menu")} />;
+    if (view === "games")
+      return <Games attempts={games} onBack={() => { setGameId(null); setView(gameFrom); }} onSave={onSaveGame} onDelete={onDeleteGame}
                   initialId={gameId} />;
-  if (view === "library")
-    return (
-      <Library onBack={() => { setLibFocus(null); setLibState(null); setView("menu"); }}
+    if (view === "library")
+      return (
+        <Library onBack={() => { setLibFocus(null); setLibState(null); setView("menu"); }}
                restore={libState}
                history={history} plannedMiss={plannedMiss}
                overrides={overrides} onSwap={onSwap} focusFault={libFocus}
                onOpenGame={(id, from) => { setLibState(from); setGameId(id); setGameFrom("library"); setView("games"); }}
                onOpenWedges={(from) => { setLibState(from); setWedgesFrom("library"); setView("wedges"); }} />
-    );
-  if (view === "fixes")
-    return (
-      <Fixes onBack={() => setView("menu")} history={history} plannedMiss={plannedMiss} swings={swings}
+      );
+    if (view === "fixes")
+      return (
+        <Fixes onBack={() => setView("menu")} history={history} plannedMiss={plannedMiss} swings={swings}
              onPractice={onPracticeFix}
              onBrowseDrills={(f) => { setLibFocus(f); setLibState(null); setView("library"); }} />
-    );
-  if (view === "swing") return <SwingCheck onBack={() => setView("menu")} />;
-  if (view === "wedges") return <WedgeMatrix onBack={() => setView(wedgesFrom)} />;
-  if (view === "records") return <Records rounds={rounds} sessions={history} games={games} onBack={() => setView("menu")} />;
+      );
+    if (view === "swing") return <SwingCheck onBack={() => setView("menu")} />;
+    if (view === "wedges") return <WedgeMatrix onBack={() => setView(wedgesFrom)} />;
+    if (view === "records") return <Records rounds={rounds} sessions={history} games={games} onBack={() => setView("menu")} />;
+    return null;
+  })();
+  if (sub) return <div className={"sub-in " + dir} key={view}>{sub}</div>;
   const ms = milestones(rounds, history, games);
   const msReached = ms.filter((m) => m.done).length;
   const msNext = ms.find((m) => !m.done);
   return (
-    <>
+    <div className={"sub-in " + dir} key="menu">
       <header className="hdr">
         <div className="hdr-row">
           <div>
@@ -1407,7 +1441,7 @@ function More({
           </span>
         </p>
       </div>
-    </>
+    </div>
   );
 }
 
@@ -1565,6 +1599,8 @@ function Home({
     Date.now() - quizCardSnoozedAt < 7 * 86_400_000;
   const askQuiz = !firstRun && !rounds.length && !quizDone(quiz) && !quizSnoozed;
   const leakTop = leak?.worstKey ? leak.categories.find((c) => c.key === leak.worstKey) ?? null : null;
+  // today's one thing already leads with the leak after a round: don't say it twice
+  const leakSaid = !!leakTop && !!oneThing?.title.startsWith(leakTop.label);
 
   // today's bands: the session's drills, any library swaps, only the venue's areas
   const s = week.sessions[cursor.session];
@@ -1586,7 +1622,7 @@ function Home({
     showResumeBanner ? { key: "resume", icon: "pending_actions", tone: "warn", title: `Unfinished · ${draftLabel}`, sub: "Pick up where you left off", action: onResume, actionLabel: "Resume" }
     : showNudge && lastSession ? { key: "nudge", icon: "event_busy", title: `${daysSinceLast} days since your last session`, sub: "Today's session is ready below", dismiss: () => onDismissNudge(lastSession.date), dismissLabel: "Dismiss reminder" }
     : backupDue ? { key: "backup", icon: "download", tone: "warn", title: `${unsavedText} only live on this phone`, sub: "Save a backup to Files or iCloud", action: onBackup, actionLabel: "Back up", dismiss: onSnoozeBackup, dismissLabel: "Not now, remind me next week" }
-    : leakTop ? { key: "leak", icon: "insights", tone: "info", title: `${leakTop.label} is your biggest leak`, sub: leak!.estimate ? "From your answers · see why" : `From your ${leak!.rounds === 1 ? "round" : `last ${leak!.rounds} rounds`} · see why`, action: onOpenRoundReport }
+    : leakTop && !leakSaid ? { key: "leak", icon: "insights", tone: "info", title: `${leakTop.label} is your biggest leak`, sub: leak!.estimate ? "From your answers · see why" : `From your ${leak!.rounds === 1 ? "round" : `last ${leak!.rounds} rounds`} · see why`, action: onOpenRoundReport }
     : askQuiz ? { key: "quiz", icon: "troubleshoot", tone: "info", title: "Where are you losing shots?", sub: "Six quick questions for a first read", action: onOpenRoundReport, dismiss: onSnoozeQuizCard, dismissLabel: "Not now, ask me next week" }
     : null;
 

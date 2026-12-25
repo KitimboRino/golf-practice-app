@@ -406,13 +406,11 @@ button { font-family: inherit; cursor: pointer; border: none; background: none; 
 }
 
 /* ---------- header ---------- */
+/* scrolls away with the page; components/MiniHeader.tsx takes over once
+   the big title is gone */
 .hdr {
-  position: sticky;
-  top: 0;
-  z-index: 10;
-  background: color-mix(in srgb, var(--bg) 78%, transparent);
-  backdrop-filter: blur(16px) saturate(1.4);
-  -webkit-backdrop-filter: blur(16px) saturate(1.4);
+  position: relative;
+  z-index: 1;
   border-bottom: 1px solid var(--hairline);
   /* installed on iOS the status bar / Dynamic Island overlays the web view
      (viewport-fit=cover + black-translucent) — keep the title clear of it */
@@ -1877,7 +1875,7 @@ body:has(.swingcheck-capture) .app { padding-bottom: calc(24px + env(safe-area-i
 .hist-item { border-bottom: 1px solid var(--hairline); }
 .hist-row { display: flex; align-items: center; justify-content: space-between; height: 68px; padding: 0 10px 0 0; }
 .hist-open { flex: 1; height: 68px; display: flex; align-items: center; padding: 0 8px 0 18px; text-align: left; border-radius: 12px; }
-.hist-l .wk { display: flex; align-items: center; gap: 6px; font-size: 15px; font-weight: 700; letter-spacing: -0.01em; }
+.hist-l .hist-wk { display: flex; align-items: center; gap: 6px; font-size: 15px; font-weight: 700; letter-spacing: -0.01em; }
 .hist-l .dt { font-size: 13px; color: var(--muted); margin-top: 3px; }
 .hist-chev { transition: transform var(--dur-base) var(--ease-out); }
 .hist-chev.open { transform: rotate(180deg); }
@@ -2753,6 +2751,8 @@ body:has(.install-ios) .app { padding-bottom: calc(210px + env(safe-area-inset-b
   gap: 4px;
   box-shadow: var(--shadow-dock);
 }
+.navpill { transition: transform var(--dur-base) var(--ease-out), opacity var(--dur-base) var(--ease-out); }
+.navpill.away { transform: translate(-50%, calc(100% + 40px)); opacity: 0; pointer-events: none; }
 .navpill .nav-item {
   width: 48px; height: 48px; border-radius: 999px;
   display: flex; align-items: center; justify-content: center; gap: 6px;
@@ -5090,3 +5090,61 @@ button.home-menu-row:active { background: var(--inset); }
   background: var(--chip-bg); color: var(--green); font-size: 12.5px; font-weight: 600;
 }
 .round-marks li b { font-weight: 800; text-transform: uppercase; letter-spacing: 0.06em; font-size: 10.5px; margin-right: 2px; }
+
+/* ---------- compact title bar (components/MiniHeader.tsx) ---------- */
+.mini-hdr {
+  position: fixed; top: 0; left: 50%; z-index: 30;
+  width: 100%; max-width: 430px; transform: translate(-50%, -100%);
+  display: flex; align-items: center; gap: 8px;
+  padding: calc(6px + env(safe-area-inset-top)) 12px 6px;
+  min-height: calc(52px + env(safe-area-inset-top));
+  background: color-mix(in srgb, var(--bg) 92%, transparent);
+  backdrop-filter: blur(18px) saturate(1.4); -webkit-backdrop-filter: blur(18px) saturate(1.4);
+  border-bottom: 1px solid var(--hairline);
+  opacity: 0; pointer-events: none;
+  transition: transform var(--dur-base) var(--ease-out), opacity var(--dur-base) var(--ease-out);
+}
+.mini-hdr.on { transform: translate(-50%, 0); opacity: 1; pointer-events: auto; }
+.mini-hdr-back, .mini-hdr-top {
+  width: 40px; height: 40px; flex: none; border-radius: 12px; display: flex; align-items: center; justify-content: center;
+  color: var(--text-2);
+}
+.mini-hdr-t {
+  flex: 1; min-width: 0; font-family: var(--font-display); font-stretch: 112%; font-weight: 800;
+  font-size: 17px; letter-spacing: -0.02em; color: var(--text);
+  white-space: nowrap; overflow: hidden; text-overflow: ellipsis;
+}
+.mini-hdr-t:first-child { padding-left: 12px; }
+@media (hover: hover) { .mini-hdr-back:hover, .mini-hdr-top:hover { background: var(--inset); } }
+@media (prefers-reduced-motion: reduce) { .mini-hdr { transition: opacity var(--dur-base) linear; } }
+
+/* ---------- trends: three views, one area chart ---------- */
+.trends-seg { display: flex; }
+.trends-seg button { min-height: 42px; font-size: 14.5px; }
+.trends-panel { display: flex; flex-direction: column; gap: 20px; animation: trendsIn var(--dur-base) var(--ease-out); }
+@keyframes trendsIn { from { opacity: 0; transform: translateY(6px); } to { opacity: 1; transform: none; } }
+.trends-chart { display: flex; flex-direction: column; gap: 10px; }
+.trends-chips { flex-wrap: nowrap; overflow-x: auto; scrollbar-width: none; margin: 0 -24px; padding: 0 24px; }
+.trends-chips::-webkit-scrollbar { display: none; }
+.trends-chips .chip-btn { flex: none; }
+@media (prefers-reduced-motion: reduce) { .trends-panel { animation: none; } }
+
+/* round tab scoring card: the number and its caption stacked, not run together */
+.chart-cap { font-size: 12.5px; color: var(--muted); margin-top: 3px; }
+.score-val { display: flex; flex-direction: column; align-items: flex-end; flex: none; }
+.score-val .num { font-family: var(--font-display); font-size: 34px; line-height: 1; font-weight: 800; letter-spacing: -0.04em; color: var(--text); }
+.score-val small { font-size: 12px; font-weight: 700; color: var(--muted); margin-top: 3px; }
+
+/* ---------- More: screens slide by direction (app/page.tsx More) ---------- */
+/* no fill-mode: the transform is gone once it lands, so fixed bars inside a
+   screen sit right again straight after */
+.sub-in.fwd { animation: subFwd 260ms var(--ease-out); }
+.sub-in.back { animation: subBack 260ms var(--ease-out); }
+@keyframes subFwd { from { opacity: 0; transform: translateX(28px); } to { opacity: 1; transform: none; } }
+@keyframes subBack { from { opacity: 0; transform: translateX(-28px); } to { opacity: 1; transform: none; } }
+@media (prefers-reduced-motion: reduce) { .sub-in.fwd, .sub-in.back { animation: none; } }
+
+/* a deleted round folds away before the list closes up */
+.rr-card.leaving { animation: rrOut 220ms var(--ease-out) forwards; pointer-events: none; }
+@keyframes rrOut { to { opacity: 0; transform: translateX(-24px) scale(0.98); } }
+@media (prefers-reduced-motion: reduce) { .rr-card.leaving { animation: none; opacity: 0; } }

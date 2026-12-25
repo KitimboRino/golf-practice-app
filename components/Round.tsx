@@ -108,9 +108,13 @@ export function Round({
 
 function ScoringTrend({ trend, latest }: { trend: number[]; latest: RoundStats }) {
   const n = trend.length;
-  const lo = Math.min(...trend, 0);
-  const hi = Math.max(...trend, 0);
-  const span = hi - lo || 1;
+  // fit the golfer's own range (at least six shots tall) rather than always
+  // stretching to par, which flattened a +14 golfer's line into one edge
+  const mid = (Math.min(...trend) + Math.max(...trend)) / 2;
+  const half = Math.max(3, (Math.max(...trend) - Math.min(...trend)) / 2 + 1);
+  const lo = mid - half;
+  const hi = mid + half;
+  const span = hi - lo;
   const W = 300, H = 80, PAD = 8;
   const x = (i: number) => (n === 1 ? W / 2 : PAD + (i / (n - 1)) * (W - 2 * PAD));
   const y = (v: number) => H - PAD - ((v - lo) / span) * (H - 2 * PAD); // lower to-par sits higher
@@ -122,13 +126,17 @@ function ScoringTrend({ trend, latest }: { trend: number[]; latest: RoundStats }
   return (
     <div className="chart" style={{ marginTop: 2 }}>
       <div className="chart-top">
-        <div className="chart-t"><Icon name="show_chart" size={17} color="var(--green)" />Scoring</div>
-        <div className="chart-val num">
-          {toParLabel(latest.toPar)}<span className="u"> last round</span>
+        <div>
+          <div className="chart-t"><Icon name="show_chart" size={17} color="var(--green)" />Scoring</div>
+          <div className="chart-cap">To par, per 18 holes</div>
+        </div>
+        <div className="score-val">
+          <span className="num">{toParLabel(latest.toPar)}</span>
+          <small>last round</small>
         </div>
       </div>
       <svg viewBox={`0 0 ${W} ${H}`} preserveAspectRatio="none" aria-hidden>
-        <line x1="0" y1={y(0)} x2={W} y2={y(0)} className="chart-grid" vectorEffect="non-scaling-stroke" />
+        {0 >= lo && 0 <= hi && <line x1="0" y1={y(0)} x2={W} y2={y(0)} className="chart-grid" vectorEffect="non-scaling-stroke" />}
         <polyline points={pts} className="chart-line" vectorEffect="non-scaling-stroke" />
         <circle cx={x(n - 1)} cy={y(last)} r="3.5" className="chart-marker" vectorEffect="non-scaling-stroke" />
       </svg>

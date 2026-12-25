@@ -68,6 +68,9 @@ export function Trends({
   const [showData, setShowData] = useState(!!openData);
   const [openId, setOpenId] = useState<string | null>(null);
   const [wkFilter, setWkFilter] = useState<string | null>(null);
+  // one long page split three ways; the area charts share one card
+  const [view, setView] = useState<"overview" | "areas" | "history">("overview");
+  const [chartKey, setChartKey] = useState("solid");
   const fileRef = useRef<HTMLInputElement>(null);
   const toast = useToast();
   const { confirm } = useConfirm();
@@ -250,6 +253,15 @@ export function Trends({
         )}
         {fileInput}
 
+        <div className="seg trends-seg" role="tablist" aria-label="Trends view">
+          {([["overview", "Overview"], ["areas", "Areas"], ["history", "History"]] as const).map(([k, lbl]) => (
+            <button key={k} role="tab" aria-selected={view === k} id={`trends-tab-${k}`} aria-controls="trends-panel"
+                    onClick={() => setView(k)}>{lbl}</button>
+          ))}
+        </div>
+
+        <div className="trends-panel" id="trends-panel" role="tabpanel" aria-labelledby={`trends-tab-${view}`} key={view}>
+        {view === "overview" && <>
         <VerdictCard history={history} />
 
         <Strata history={history} />
@@ -275,18 +287,32 @@ export function Trends({
           <Compare baseline={baseline} target={target} isTest={testIdx >= 0} onReport={testIdx >= 0 ? onOpenReport : undefined} />
         )}
 
-        <ChartCard title="Ball-striking %" icon="sports_golf" data={solid} band="irons" />
-        <ChartCard title="Fairways found %" icon="golf_course" data={fair} band="driving" />
-        {pitchLogged && <ChartCard title="Pitch accuracy %" icon="arrow_outward" data={pitch} band="pitching" />}
-        <ChartCard title="Putts made %" icon="adjust" data={putt} band="putting" />
-        {swingLogged && (
-          <>
-            {shoulderTurnTop.length > 0 && <ChartCard title="Shoulder turn at top" icon="videocam" data={shoulderTurnTop} unit="°" max={120} axPrefix="" />}
-            {hipTurnTop.length > 0 && <ChartCard title="Hip turn at top" icon="videocam" data={hipTurnTop} unit="°" max={100} axPrefix="" />}
-            {xFactorTop.length > 0 && <ChartCard title="X-factor at top" icon="videocam" data={xFactorTop} unit="°" max={80} axPrefix="" />}
-            {tempo.length > 0 && <ChartCard title="Swing tempo" icon="videocam" data={tempo} unit=":1" max={5} axPrefix="" decimals={1} />}
-          </>
-        )}
+        </>}
+
+        {view === "areas" && (() => {
+          const charts: { key: string; chip: string; props: Parameters<typeof ChartCard>[0] }[] = [
+            { key: "solid", chip: "Ball-striking", props: { title: "Ball-striking %", icon: "sports_golf", data: solid, band: "irons" } },
+            { key: "fair", chip: "Fairways", props: { title: "Fairways found %", icon: "golf_course", data: fair, band: "driving" } },
+            ...(pitchLogged ? [{ key: "pitch", chip: "Pitching", props: { title: "Pitch accuracy %", icon: "arrow_outward", data: pitch, band: "pitching" as const } }] : []),
+            { key: "putt", chip: "Putting", props: { title: "Putts made %", icon: "adjust", data: putt, band: "putting" } },
+            ...(swingLogged ? [
+              ...(shoulderTurnTop.length ? [{ key: "shoulder", chip: "Shoulder turn", props: { title: "Shoulder turn at top", icon: "videocam", data: shoulderTurnTop, unit: "°", max: 120, axPrefix: "" } }] : []),
+              ...(hipTurnTop.length ? [{ key: "hip", chip: "Hip turn", props: { title: "Hip turn at top", icon: "videocam", data: hipTurnTop, unit: "°", max: 100, axPrefix: "" } }] : []),
+              ...(xFactorTop.length ? [{ key: "xf", chip: "X-factor", props: { title: "X-factor at top", icon: "videocam", data: xFactorTop, unit: "°", max: 80, axPrefix: "" } }] : []),
+              ...(tempo.length ? [{ key: "tempo", chip: "Tempo", props: { title: "Swing tempo", icon: "videocam", data: tempo, unit: ":1", max: 5, axPrefix: "", decimals: 1 } }] : []),
+            ] : []),
+          ];
+          const cur = charts.find((ch) => ch.key === chartKey) ?? charts[0];
+          return <>
+            <div className="trends-chart">
+              <div className="chips trends-chips" role="group" aria-label="Chart">
+                {charts.map((ch) => (
+                  <button key={ch.key} className={"chip-btn" + (ch.key === cur.key ? " on" : "")} aria-pressed={ch.key === cur.key}
+                          onClick={() => setChartKey(ch.key)}>{ch.chip}</button>
+                ))}
+              </div>
+              <ChartCard key={cur.key} {...cur.props} />
+            </div>
 
         <IronsByClub history={history} />
         <ByDistance history={history} area="putting" />
@@ -294,8 +320,11 @@ export function Trends({
         <ByDistance history={history} area="chipping" />
 
         <MissPatterns history={history} />
+          </>;
+        })()}
 
-        <div className="grp" style={{ paddingTop: 8 }}>
+        {view === "history" && (
+        <div className="grp">
           <div className="sec-head">
             <span className="icon-tile sm"><Icon name="history" size={15} /></span>
             <h2>Session history</h2>
@@ -327,7 +356,7 @@ export function Trends({
                       onClick={() => setOpenId(open ? null : r.id)}
                     >
                       <div className="hist-l">
-                        <div className="wk">
+                        <div className="hist-wk">
                           {isAdhoc(r) ? "Quick session" : `W${wkNum(r.weekId)} · ${sLabel(r.sessionLabel)}`}
                           {r.notes && <Icon name="edit_note" size={14} color="var(--icon-muted)" />}
                         </div>
@@ -377,6 +406,8 @@ export function Trends({
               </button>
             )}
           </div>
+        </div>
+        )}
         </div>
       </div>
     </>
@@ -815,8 +846,10 @@ function ChartCard({
           <div className="chart-t"><Icon name={icon} size={18} color="var(--icon-muted)" />{title}</div>
           {delta !== null && (
             <div className={"chart-delta" + (delta < 0 ? " down" : "")}>
-              <Icon name={delta < 0 ? "arrow_downward" : "arrow_upward"} size={15} />
-              {decimals ? Math.abs(delta).toFixed(decimals) : Math.abs(delta)}{unit === "%" ? " pts" : unit} vs last {axPrefix === "" ? "swing" : "session"}
+              <Icon name={delta < 0 ? "arrow_downward" : delta > 0 ? "arrow_upward" : "trending_flat"} size={15} />
+              {delta === 0
+                ? `Same as last ${axPrefix === "" ? "swing" : "session"}`
+                : <>{decimals ? Math.abs(delta).toFixed(decimals) : Math.abs(delta)}{unit === "%" ? " pts" : unit} vs last {axPrefix === "" ? "swing" : "session"}</>}
             </div>
           )}
         </div>
