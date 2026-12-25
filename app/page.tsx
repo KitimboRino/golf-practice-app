@@ -56,7 +56,6 @@ import { LiveRound, leakReport } from "@/lib/round";
 import { savedBand } from "@/lib/benchmarks";
 import { bandForIndex, type CourseRatings } from "@/lib/handicap";
 import { QUIZ_KEY, quizDone, quizLeads, quizReport, sanitizeQuiz, type QuizAnswers } from "@/lib/shotQuiz";
-const QUIZ_CARD_KEY = "quizCardDismissed";
 import { WeekCard } from "@/components/WeekCard";
 import { practiceSplit, splitTargets, type PracticeSplit } from "@/lib/practiceSplit";
 import { courseMarks, courseResult, COURSE_SHOTS, PRESSURE_BALLS, type CourseMark, type ShapeStep } from "@/lib/sessionShape";
@@ -450,6 +449,7 @@ export default function Page() {
   const [plannedMiss, setPlannedMiss] = useState<string>("");
   const [level, setLevel] = useState<Level>(DEFAULT_LEVEL);
   const [nudgeDismissedAt, setNudgeDismissedAt] = useState<string | null>(null);
+  const [quizCardSnoozedAt, setQuizCardSnoozedAt] = useState<number | null>(null);
   const [demo, setDemo] = useState(false);
   const [overrides, setOverrides] = useState<DrillOverrides>({});
   const [receipt, setReceipt] = useState<
@@ -493,9 +493,9 @@ export default function Page() {
   const fromQuiz = quizLeads(rounds.length, quiz);
   const leakBase = fromQuiz ? quizReport(quiz) : rounds.length ? leakReport(rounds) : null;
   const splitBand = savedBand() ?? bandForIndex(handicapIndex) ?? leakBase?.scoringBand ?? "ten";
-  const split = leakBase
-    ? practiceSplit(fromQuiz ? quizReport(quiz, splitBand) : leakReport(rounds, splitBand))
-    : null;
+  // the same report at that band drives the Home leak card and today's one thing
+  const leakNow = leakBase ? (fromQuiz ? quizReport(quiz, splitBand) : leakReport(rounds, splitBand)) : null;
+  const split = leakNow ? practiceSplit(leakNow) : null;
   const [swings, setSwings] = useState<SavedSwing[]>([]);
   const [round, setRound] = useState<LiveRound | null>(null);
   const [roundView, setRoundView] = useState<{ round: SavedRound; fresh: boolean } | null>(null);
@@ -534,12 +534,13 @@ export default function Page() {
         // independent reads, issued together rather than one after another
         const [
           sessions, savedRounds, attempts, savedSwings, roundDraft, savedName, miss,
-          savedLevel, nudgeAt, isDemo, savedGoal, savedOverrides, onboarded,
+          savedLevel, nudgeAt, isDemo, savedGoal, savedOverrides, onboarded, quizCardAt,
         ] = await Promise.all([
           allSessions(), allRounds(), allGameAttempts(), allSwings(),
           getMeta<LiveRound>("roundDraft"), getMeta<string>("name"), getMeta<string>("plannedMiss"),
           getMeta<Level>("planLevel"), getMeta<string>("nudgeDismissedAt"), getMeta<boolean>("demo"),
           getMeta<Goal>("goal"), getMeta<DrillOverrides>("drillOverrides"), getMeta<string>("onboardedAt"),
+          getMeta<number>("quizCardSnoozedAt"),
         ]);
         setHistory(sessions);
         setRounds(savedRounds);
@@ -551,6 +552,9 @@ export default function Page() {
         const lvl = savedLevel ?? DEFAULT_LEVEL;
         setLevel(lvl);
         setNudgeDismissedAt(nudgeAt ?? null);
+        setQuizCardSnoozedAt(quizCardAt ?? null);
+        // the old "Not now" lived in localStorage, outside wipeAll's reach
+        try { localStorage.removeItem("quizCardDismissed"); } catch { /* ignore */ }
         setDemo(!!isDemo);
         setGoalState(savedGoal ?? null);
         setOverrides(savedOverrides ?? {});
@@ -846,6 +850,13 @@ export default function Page() {
   // "Haven't practiced in a while" nudge — dismissal is keyed to the date of
   // the session it was shown for, so it naturally reopens once that gap grows
   // again (no separate "last shown" timer to drift out of sync with reality).
+  // "Not now" on the quiz card snoozes it for a week rather than for good
+  async function snoozeQuizCard() {
+    const at = Date.now();
+    setQuizCardSnoozedAt(at);
+    await setMeta("quizCardSnoozedAt", at);
+  }
+
   async function dismissNudge(lastSessionDate: string) {
     setNudgeDismissedAt(lastSessionDate);
     await setMeta("nudgeDismissedAt", lastSessionDate);
@@ -1100,10 +1111,11 @@ export default function Page() {
       <main id="main" className="tabview" tabIndex={-1} key={tab}>
         {tab === "home" && (
           <Home week={week} cursor={safe} setCursor={setCursor} history={history} name={name}
-                quiz={quiz} games={games}
+                quiz={quiz} games={games} leak={leakNow}
+                quizCardSnoozedAt={quizCardSnoozedAt} onSnoozeQuizCard={snoozeQuizCard}
                 activePlan={activePlan} demo={demo} onLeaveDemo={leaveDemo}
                 onEditName={() => setTab("welcome")}
-                oneThing={todaysOneThing(history, rounds, plannedMiss)} monthCount={sessionsThisMonth(history)}
+                oneThing={todaysOneThing(history, rounds, plannedMiss, splitBand)} monthCount={sessionsThisMonth(history)}
                 onStart={startSession} onQuick={() => setTab("quickpick")}
                 draftLabel={isDraft ? live!.sessionLabel : null}
                 draftHere={draftHere} onResume={resumeDraft}
@@ -1242,7 +1254,13 @@ function More({
   const [gameId, setGameId] = useState<string | null>(null);
   const [gameFrom, setGameFrom] = useState<"menu" | "library">("menu");
   const [wedgesFrom, setWedgesFrom] = useState<"menu" | "library">("menu");
-  useEffect(() => { window.scrollTo(0, 0); }, [view]);
+  // back from a game or the wedge matrix, the library opens as it was left
+  const [libState, setLibState] = useState<import("@/components/Library").LibraryState | null>(null);
+  useEffect(() => {
+    window.scrollTo(0, view === "library" && libState ? libState.y : 0);
+    // only on a view change: libState is read, not watched
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [view]);
   const [libFocus, setLibFocus] = useState<import("@/lib/faults").Fault | null>(null);
   if (view === "level")
     return <LevelSettings current={level} onPick={(l) => { onChangeLevel(l); setView("menu"); }} onBack={() => setView("menu")} />;
@@ -1255,17 +1273,18 @@ function More({
                   initialId={gameId} />;
   if (view === "library")
     return (
-      <Library onBack={() => { setLibFocus(null); setView("menu"); }}
+      <Library onBack={() => { setLibFocus(null); setLibState(null); setView("menu"); }}
+               restore={libState}
                history={history} plannedMiss={plannedMiss}
                overrides={overrides} onSwap={onSwap} focusFault={libFocus}
-               onOpenGame={(id) => { setGameId(id); setGameFrom("library"); setView("games"); }}
-               onOpenWedges={() => { setWedgesFrom("library"); setView("wedges"); }} />
+               onOpenGame={(id, from) => { setLibState(from); setGameId(id); setGameFrom("library"); setView("games"); }}
+               onOpenWedges={(from) => { setLibState(from); setWedgesFrom("library"); setView("wedges"); }} />
     );
   if (view === "fixes")
     return (
       <Fixes onBack={() => setView("menu")} history={history} plannedMiss={plannedMiss} swings={swings}
              onPractice={onPracticeFix}
-             onBrowseDrills={(f) => { setLibFocus(f); setView("library"); }} />
+             onBrowseDrills={(f) => { setLibFocus(f); setLibState(null); setView("library"); }} />
     );
   if (view === "swing") return <SwingCheck onBack={() => setView("menu")} />;
   if (view === "wedges") return <WedgeMatrix onBack={() => setView(wedgesFrom)} />;
@@ -1331,7 +1350,7 @@ function More({
             <span className="more-txt"><b>Prep</b><span>Warm-up, setup check and session flow</span></span>
             <Icon name="chevron_right" size={20} color="var(--icon-muted)" />
           </button>
-          <button className="more-row" onClick={() => setView("library")}>
+          <button className="more-row" onClick={() => { setLibState(null); setView("library"); }}>
             <span className="more-ic"><Icon name="menu_book" size={22} color="var(--green)" /></span>
             <span className="more-txt"><b>Drill library</b><span>Alternate drills for every practice area</span></span>
             <Icon name="chevron_right" size={20} color="var(--icon-muted)" />
@@ -1446,9 +1465,12 @@ function Home({
   week, cursor, setCursor, history, rounds, name, onEditName, oneThing, monthCount,
   activePlan, onStart, onQuick, draftLabel, draftHere, onResume, nudgeDismissedAt, onDismissNudge,
   demo, onLeaveDemo, backupDue, unsavedText, onBackup, onSnoozeBackup, pitchName, overrides, onOpenRoundReport,
-  quiz, games,
+  quiz, games, leak, quizCardSnoozedAt, onSnoozeQuizCard,
 }: {
   quiz: QuizAnswers | null;
+  leak: import("@/lib/round").LeakReport | null; // at the golfer's band, as the report screen shows it
+  quizCardSnoozedAt: number | null;
+  onSnoozeQuizCard: () => void;
   games: { date: string }[];
   backupDue: boolean;
   unsavedText: string;
@@ -1518,16 +1540,10 @@ function Home({
   const showNudge =
     !firstRun && !demo && !showResumeBanner && !!lastSession &&
     daysSinceLast !== null && daysSinceLast >= 5 && nudgeDismissedAt !== lastSession.date;
-  // before real rounds are in, the quiz answers stand in for them
-  const quizLed = quizLeads(rounds.length, quiz);
-  const leak = quizLed ? quizReport(quiz) : rounds.length ? leakReport(rounds) : null;
-  const [quizCardGone, setQuizCardGone] = useState(true);
-  useEffect(() => { try { setQuizCardGone(localStorage.getItem(QUIZ_CARD_KEY) === "1"); } catch { /* ignore */ } }, []);
-  const dismissQuizCard = () => {
-    setQuizCardGone(true);
-    try { localStorage.setItem(QUIZ_CARD_KEY, "1"); } catch { /* ignore */ }
-  };
-  const askQuiz = !firstRun && !rounds.length && !quizDone(quiz) && !quizCardGone;
+  const quizSnoozed = quizCardSnoozedAt !== null &&
+    // eslint-disable-next-line react-hooks/purity -- a week's snooze; a stale "now" for one render is harmless
+    Date.now() - quizCardSnoozedAt < 7 * 86_400_000;
+  const askQuiz = !firstRun && !rounds.length && !quizDone(quiz) && !quizSnoozed;
   const leakTop = leak?.worstKey ? leak.categories.find((c) => c.key === leak.worstKey) ?? null : null;
 
   // today's bands: the session's drills, any library swaps, only the venue's areas
@@ -1551,7 +1567,7 @@ function Home({
     : showNudge && lastSession ? { key: "nudge", icon: "event_busy", title: `${daysSinceLast} days since your last session`, sub: "Today's session is ready below", dismiss: () => onDismissNudge(lastSession.date), dismissLabel: "Dismiss reminder" }
     : backupDue ? { key: "backup", icon: "download", tone: "warn", title: `${unsavedText} only live on this phone`, sub: "Save a backup to Files or iCloud", action: onBackup, actionLabel: "Back up", dismiss: onSnoozeBackup, dismissLabel: "Not now, remind me next week" }
     : leakTop ? { key: "leak", icon: "insights", tone: "info", title: `${leakTop.label} is your biggest leak`, sub: leak!.estimate ? "From your answers · see why" : `From your ${leak!.rounds === 1 ? "round" : `last ${leak!.rounds} rounds`} · see why`, action: onOpenRoundReport }
-    : askQuiz ? { key: "quiz", icon: "troubleshoot", tone: "info", title: "Where are you losing shots?", sub: "Six quick questions for a first read", action: onOpenRoundReport, dismiss: dismissQuizCard, dismissLabel: "Not now" }
+    : askQuiz ? { key: "quiz", icon: "troubleshoot", tone: "info", title: "Where are you losing shots?", sub: "Six quick questions for a first read", action: onOpenRoundReport, dismiss: onSnoozeQuizCard, dismissLabel: "Not now, ask me next week" }
     : null;
 
   return (
@@ -1666,7 +1682,8 @@ function Home({
         )}
       </section>
 
-      {!firstRun && <WeekCard sessions={history} rounds={rounds} games={games} />}
+      {/* rounds and games count toward the week too, so they show it without a range session */}
+      {(!firstRun || rounds.length > 0 || games.length > 0) && <WeekCard sessions={history} rounds={rounds} games={games} />}
 
       {card && (
         <div className={"home-card" + (card.tone ? ` ${card.tone}` : "")}>

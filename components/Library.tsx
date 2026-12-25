@@ -59,11 +59,16 @@ const FAULT_CUES: Record<string, RegExp> = {
   pull: /inside|path|feet together|intermediate|shadow/i,
 };
 
+// what the library looked like when the golfer stepped into a game or the
+// wedge matrix, so coming back lands them where they were
+export type LibraryState = { q: string; area: string | null; forMiss: boolean; y: number };
+
 export function Library({
-  onBack, plannedMiss = "", overrides = {}, onSwap, focusFault = null, onOpenGame, onOpenWedges,
+  onBack, plannedMiss = "", overrides = {}, onSwap, focusFault = null, onOpenGame, onOpenWedges, restore = null,
 }: {
-  onOpenGame?: (gameId: string) => void; // a scored drill for this area, in Games
-  onOpenWedges?: () => void;              // the wedge matrix, linked from pitching
+  onOpenGame?: (gameId: string, from: LibraryState) => void; // a scored drill for this area, in Games
+  onOpenWedges?: (from: LibraryState) => void;               // the wedge matrix, linked from pitching
+  restore?: LibraryState | null;
   onBack?: () => void;
   history?: import("@/lib/db").SavedSession[];
   plannedMiss?: string;
@@ -74,9 +79,10 @@ export function Library({
   const focusArea = focusFault ? FAULT_LIB_AREA[focusFault.area] ?? null : null;
   const missTarget = focusArea ?? missArea(plannedMiss);
 
-  const [q, setQ] = useState("");
-  const [area, setArea] = useState<string | null>(missTarget);
-  const [forMiss, setForMiss] = useState(!!missTarget);
+  const [q, setQ] = useState(restore?.q ?? "");
+  const [area, setArea] = useState<string | null>(restore ? restore.area : missTarget);
+  const [forMiss, setForMiss] = useState(restore ? restore.forMiss : !!missTarget);
+  const snap = (): LibraryState => ({ q, area, forMiss, y: window.scrollY });
 
   const cues = focusFault
     ? FAULT_CUES[focusFault.id] ?? RIGHT_CUES
@@ -172,7 +178,7 @@ export function Library({
                   <span className="lib-scored-h"><Icon name="target" size={14} />Scored drills, with a pass mark</span>
                   <div className="chips">
                     {gamesForArea(ak).map((g) => (
-                      <button key={g.id} className="chip-btn" onClick={() => onOpenGame(g.id)}>
+                      <button key={g.id} className="chip-btn" onClick={() => onOpenGame(g.id, snap())}>
                         {g.name}{g.target != null && <span className="chip-note num"> · pass {g.target}/{g.attempts}</span>}
                       </button>
                     ))}
@@ -180,9 +186,9 @@ export function Library({
                 </div>
               )}
               {ak === "pitching" && onOpenWedges && !q.trim() && (
-                <button className="lib-wedges" onClick={onOpenWedges}>
-                  <Icon name="straighten" size={18} />
-                  <span><b>Wedge matrix</b><small>Your carry for each wedge at ¼, ½, ¾ and full</small></span>
+                <button className="lib-wedges" onClick={() => onOpenWedges(snap())}>
+                  <Icon name="straighten" size={18} className="lib-wedges-ico" />
+                  <span className="lib-wedges-txt"><b>Wedge matrix</b><small>Your carry for each wedge at ¼, ½, ¾ and full</small></span>
                   <Icon name="chevron_right" size={18} />
                 </button>
               )}

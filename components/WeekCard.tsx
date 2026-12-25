@@ -115,7 +115,7 @@ export function WeekCard({ sessions, rounds, games = [] }: {
     return (
       <button className="wk-set" onClick={() => { tapFx(); setEditing({ ...TEMPLATES[0].t }); }}>
         <Icon name="event" size={18} />
-        <span><b>Plan your week</b><small>Rounds, practice and gym, counted as you go</small></span>
+        <span className="wk-set-txt"><b>Plan your week</b><small>Rounds, practice and gym, counted as you go</small></span>
         <Icon name="chevron_right" size={18} />
       </button>
     );
