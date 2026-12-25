@@ -34,6 +34,7 @@ const SCREENS = {
   swing: () => import("@/components/SwingCheck"),
   wedges: () => import("@/components/WedgeMatrix"),
   report: () => import("@/components/PlanReport"),
+  records: () => import("@/components/Records"),
   // TensorFlow + the pose model code (~1.7 MB), which SwingCheck itself only
   // imports when a clip is analysed; warming it here gets it into the service
   // worker's cache so swing check works offline. App route only, so the
@@ -52,11 +53,13 @@ const Course = dynamic(() => SCREENS.course().then((m) => m.Course));
 const SwingCheck = dynamic(() => SCREENS.swing().then((m) => m.SwingCheck));
 const WedgeMatrix = dynamic(() => SCREENS.wedges().then((m) => m.WedgeMatrix));
 const PlanReport = dynamic(() => SCREENS.report().then((m) => m.PlanReport));
+const Records = dynamic(() => SCREENS.records().then((m) => m.Records));
 import { LiveRound, leakReport } from "@/lib/round";
 import { savedBand } from "@/lib/benchmarks";
 import { bandForIndex, type CourseRatings } from "@/lib/handicap";
 import { QUIZ_KEY, quizDone, quizLeads, quizReport, sanitizeQuiz, type QuizAnswers } from "@/lib/shotQuiz";
 import { WeekCard } from "@/components/WeekCard";
+import { milestones } from "@/lib/records";
 import { practiceSplit, splitTargets, type PracticeSplit } from "@/lib/practiceSplit";
 import { courseMarks, courseResult, COURSE_SHOTS, PRESSURE_BALLS, type CourseMark, type ShapeStep } from "@/lib/sessionShape";
 import { ShapeStrip, PressureBlock, CourseBlock, pressureOf, type PressureLive, type StepState } from "@/components/SessionShape";
@@ -1182,7 +1185,7 @@ export default function Page() {
           />
         )}
         {tab === "more" && (
-          <More history={history} plannedMiss={plannedMiss} overrides={overrides} onSwap={swapDrill}
+          <More history={history} rounds={rounds} plannedMiss={plannedMiss} overrides={overrides} onSwap={swapDrill}
                 games={games} swings={swings} onSaveGame={saveGame} onDeleteGame={removeGame}
                 level={level} onChangeLevel={changeLevel}
                 onOpenTrends={() => setTab("trends")}
@@ -1228,10 +1231,11 @@ export default function Page() {
 }
 
 function More({
-  history, plannedMiss, overrides, onSwap, games, swings, onSaveGame, onDeleteGame, onPracticeFix,
+  history, rounds, plannedMiss, overrides, onSwap, games, swings, onSaveGame, onDeleteGame, onPracticeFix,
   level, onChangeLevel, onOpenTrends, onOpenBackup, sessionDraft, onResumeSession, hasRound, onResumeRound,
 }: {
   history: SavedSession[];
+  rounds: SavedRound[];
   plannedMiss: string;
   overrides: DrillOverrides;
   onSwap: (area: keyof DrillOverrides, drill: DrillOverride | null) => void;
@@ -1249,7 +1253,7 @@ function More({
   hasRound: boolean;
   onResumeRound: () => void;
 }) {
-  const [view, setView] = useState<"menu" | "prep" | "routine" | "course" | "library" | "fixes" | "games" | "swing" | "wedges" | "level" | "about">("menu");
+  const [view, setView] = useState<"menu" | "prep" | "routine" | "course" | "library" | "fixes" | "games" | "swing" | "wedges" | "level" | "about" | "records">("menu");
   // a game opened from the drill library returns there
   const [gameId, setGameId] = useState<string | null>(null);
   const [gameFrom, setGameFrom] = useState<"menu" | "library">("menu");
@@ -1288,6 +1292,10 @@ function More({
     );
   if (view === "swing") return <SwingCheck onBack={() => setView("menu")} />;
   if (view === "wedges") return <WedgeMatrix onBack={() => setView(wedgesFrom)} />;
+  if (view === "records") return <Records rounds={rounds} sessions={history} games={games} onBack={() => setView("menu")} />;
+  const ms = milestones(rounds, history, games);
+  const msReached = ms.filter((m) => m.done).length;
+  const msNext = ms.find((m) => !m.done);
   return (
     <>
       <header className="hdr">
@@ -1330,6 +1338,18 @@ function More({
         </div>
 
         <div className="more-list">
+          <button className="more-row" onClick={() => setView("records")}>
+            <span className="more-ic"><Icon name="emoji_events" size={22} color="var(--green)" /></span>
+            <span className="more-txt">
+              <b>Milestones &amp; records</b>
+              <span>
+                {msReached || msNext
+                  ? [msReached ? `${msReached} reached` : null, msNext ? `next: ${msNext.title}` : null].filter(Boolean).join(" · ")
+                  : "Your bests and firsts, as you log them"}
+              </span>
+            </span>
+            <Icon name="chevron_right" size={20} color="var(--icon-muted)" />
+          </button>
           <button className="more-row" onClick={() => setView("fixes")}>
             <span className="more-ic"><Icon name="build" size={22} color="var(--green)" /></span>
             <span className="more-txt"><b>Fixes</b><span>Your miss pattern and its first fix</span></span>

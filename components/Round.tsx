@@ -28,6 +28,7 @@ import { CourseDiagram, COURSE_DIAGRAM } from "./CourseDiagram";
 import { GreenDistance } from "./GreenDistance";
 import { PhotoHeader } from "./PhotoHeader";
 import { RecentRounds } from "./RecentRounds";
+import { newForRound } from "@/lib/records";
 import { localDate } from "@/lib/date";
 
 type PracticeFocus = { title: string; body: string; setup?: Partial<Record<AreaKey, { club?: string; dist?: number }>> };
@@ -909,6 +910,8 @@ export function RoundSummary({
     .filter((st) => st.scoredHoles > 0)
     .map(norm);
   const isBest = fresh && s.scoredHoles > 0 && priorNorms.length > 0 && norm(s) < Math.min(...priorNorms);
+  // milestones reached and records set by this round, on a fresh finish only
+  const marks = fresh ? newForRound(round.id, rounds) : { milestones: [], records: [] };
 
   const breakdown = [
     s.birdies && `${s.birdies} birdie${s.birdies === 1 ? "" : "s"}`,
@@ -1026,6 +1029,16 @@ export function RoundSummary({
           <p className="receipt-lede">
             {isBest && <b>Your best round yet. </b>}{breakdown}
           </p>
+        )}
+        {(marks.milestones.length > 0 || marks.records.length > 0) && (
+          <ul className="round-marks" aria-label="New this round">
+            {marks.milestones.map((m) => (
+              <li key={m.id}><Icon name="emoji_events" size={14} /><span><b>Milestone</b> {m.title}</span></li>
+            ))}
+            {marks.records.map((r) => (
+              <li key={r.id}><Icon name="trending_up" size={14} /><span><b>Record</b> {r.label} · <span className="num">{r.value}</span></span></li>
+            ))}
+          </ul>
         )}
       </div>
 
