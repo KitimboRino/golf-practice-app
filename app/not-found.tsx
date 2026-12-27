@@ -1,9 +1,11 @@
 import Link from "next/link";
+import "./globals.css";
 import { Icon } from "@/components/Icon";
 
 // 404: the ball has rolled past the white stakes.
 export default function NotFound() {
   return (
+    <div className="app">
     <div className="notfound">
       <svg className="notfound-art" viewBox="0 0 320 120" aria-hidden="true">
         <line x1="0" y1="96" x2="320" y2="96" className="nf-ground" />
@@ -24,6 +26,7 @@ export default function NotFound() {
         <Icon name="arrow_back" size={18} />
         Back to your plan
       </Link>
+    </div>
     </div>
   );
 }
