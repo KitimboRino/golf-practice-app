@@ -1887,7 +1887,7 @@ body:has(.swingcheck-capture) .app { padding-bottom: calc(24px + env(safe-area-i
 .hist-detail { padding: 2px 18px 16px; display: flex; flex-direction: column; gap: 12px; }
 .hist-tallies { display: grid; grid-template-columns: 1fr 1fr; gap: 6px 12px; font-size: 13px; color: var(--text-2); }
 .hist-tallies b { font-weight: 600; color: var(--muted); margin-right: 5px; }
-.hist-note { font-size: 14px; line-height: 1.5; color: var(--text-2); border-left: 2px solid var(--border); padding-left: 12px; text-wrap: pretty; white-space: pre-wrap; }
+.hist-note { font-size: 14px; line-height: 1.5; color: var(--text-2); background: var(--inset); padding: 10px 12px; text-wrap: pretty; white-space: pre-wrap; }
 .hist-note.empty { color: var(--hint); font-style: italic; }
 .btn-ghost.sm { height: 40px; width: auto; align-self: flex-start; padding: 0 14px; font-size: 13px; border-radius: 12px; }
 .hist-r { display: flex; align-items: center; gap: 4px; }
