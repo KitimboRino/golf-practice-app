@@ -1,5 +1,6 @@
 import type { Metadata, Viewport } from "next";
 import "../globals.css";
+import { SITE_URL } from "@/lib/site";
 import { ToastProvider } from "@/components/Toast";
 import { ConfirmProvider } from "@/components/Confirm";
 import { VideoProvider } from "@/components/VideoSheet";
@@ -7,7 +8,7 @@ import { InstallPrompt } from "@/components/InstallPrompt";
 import { RegisterSW } from "@/components/RegisterSW";
 
 export const metadata: Metadata = {
-  metadataBase: new URL(process.env.NEXT_PUBLIC_SITE_URL || "http://localhost:3000"),
+  metadataBase: new URL(SITE_URL),
   applicationName: "RangeCard",
   title: "RangeCard: Golf Range Tracker",
   description: "Log range sessions from the 4-week plan and track your progress. Works offline.",

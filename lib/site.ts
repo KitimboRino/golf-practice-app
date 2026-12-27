@@ -7,7 +7,12 @@
 //  - The numbers in `progress` and `course` come from the app's sample data
 //    (?demo=1) and are labelled as sample data on the page.
 
-export const SITE_URL = process.env.NEXT_PUBLIC_SITE_URL || "http://localhost:3000";
+// The public address, for canonical links, share images and the sitemap. On
+// Vercel the build knows its production domain, so this needs no setup there;
+// NEXT_PUBLIC_SITE_URL overrides it (e.g. for a custom domain).
+export const SITE_URL =
+  process.env.NEXT_PUBLIC_SITE_URL ||
+  (process.env.VERCEL_PROJECT_PRODUCTION_URL ? `https://${process.env.VERCEL_PROJECT_PRODUCTION_URL}` : "http://localhost:3000");
 
 export const APK_URL =
   process.env.NEXT_PUBLIC_APK_URL ||
