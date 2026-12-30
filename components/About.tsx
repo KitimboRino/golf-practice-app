@@ -132,6 +132,9 @@ export function About({ onBack }: { onBack: () => void }) {
             © {new Date().getFullYear()}{" "}
             <a href="https://kredinc.vercel.app/" target="_blank" rel="noopener noreferrer">Kred Inc</a>
           </span>
+          <span>
+            <a href="/privacy">Privacy</a> · <a href="/terms">Terms</a> · <a href="/do-not-sell">Do not sell or share</a>
+          </span>
         </div>
       </div>
     </>

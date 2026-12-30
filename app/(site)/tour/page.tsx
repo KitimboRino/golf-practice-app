@@ -5,6 +5,7 @@ import type { Metadata } from "next";
 import Image from "next/image";
 import { Stage } from "@/components/site/Stage";
 import { SiteMotion } from "@/components/site/SiteMotion";
+import { legalPages } from "@/lib/legal";
 import { APK_URL, SITE_URL, chapters, progress, promises, site, weeks } from "@/lib/site";
 
 export const metadata: Metadata = {
@@ -223,6 +224,9 @@ export default function Tour() {
         <div className="foot-small">
           <span>© 2026 Kred Inc</span>
           <a href="/?demo=1">Look around with sample data</a>
+          <nav className="foot-legal" aria-label="Legal">
+            {legalPages.map((l) => <a key={l.href} href={l.href}>{l.label}</a>)}
+          </nav>
         </div>
       </footer>
 
